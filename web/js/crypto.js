@@ -67,7 +67,8 @@
     return key;
   }
   const roomId = (key) => hex(blake(key, 20, "holo-room-id"));
-  const roomCtx = (key) => "room|" + roomId(key);
+  // canal principal ("main") mantém o contexto antigo; os outros canais entram na assinatura: ninguém move uma mensagem de canal
+  const roomCtx = (key, chan) => "room|" + roomId(key) + (chan && chan !== "main" ? "|" + chan : "");
   const dmCtx = (fromPk, toPk) => `dm|${fromPk}|${toPk}`;
 
   function signedPayload(id, ctx, text, ttl, extra) {
@@ -86,14 +87,17 @@
       && (body.d === undefined || (body.d && typeof body.d === "object")) && (body.p === undefined || (body.p && typeof body.p === "object"));
     return ok ? body : null;
   }
-  function sealRoom(key, id, text, ttl = 0, extra) {
+  function sealRoom(key, id, text, ttl = 0, extra, chan) {
     const nonce = S.randombytes_buf(24);
-    return b64(concat(nonce, S.crypto_secretbox_easy(signedPayload(id, roomCtx(key), text, ttl, extra), nonce, key)));
+    return b64(concat(nonce, S.crypto_secretbox_easy(signedPayload(id, roomCtx(key, chan), text, ttl, extra), nonce, key)));
   }
-  function openRoom(key, blob) {
-    try { const b = ub64(blob); return verifyPayload(S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), key), roomCtx(key)); }
+  function openRoom(key, blob, chan) {
+    try { const b = ub64(blob); return verifyPayload(S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), key), roomCtx(key, chan)); }
     catch { return null; }
   }
+  // nomes de canais e cargos: cifrados com a chave da sala (o servidor só vê os ids)
+  function sealName(key, name) { const n = S.randombytes_buf(24); return b64(concat(n, S.crypto_secretbox_easy(enc.encode(String(name).slice(0, 60)), n, key))); }
+  function openName(key, blob) { if (!blob) return ""; try { const b = ub64(blob); return dec.decode(S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), key)); } catch { return ""; } }
 
   // ---------------------------------------------------------------- diretas
   const curveSk = (id) => id.curveSk || (id.curveSk = S.crypto_sign_ed25519_sk_to_curve25519(id.sk));
@@ -163,6 +167,6 @@
   function concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; }
 
   root.HoloCrypto = { ready, validNick, NICK_RE, MAX_TEXT, POW_BITS, b64, ub64, newSeed, identityFromSeed, fingerprint, exportKey, importKey, needsPassword,
-    roomKey, roomId, sealRoom, openRoom, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
+    roomKey, roomId, sealRoom, openRoom, sealName, openName, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
     accountKeys, newSalt, sealSeed, openSeed, normInvite, registerSignature, recoverSignature };
 })(typeof self !== "undefined" ? self : globalThis);

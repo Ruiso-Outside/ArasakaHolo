@@ -243,3 +243,36 @@ code.sel { user-select: all; }
 .pill.ok { color: var(--ok); border-color: var(--ok); } .pill.warn { color: var(--warn); border-color: var(--warn); } .pill.bad { color: #ff5560; border-color: #ff5560; }
 .me.active { background: rgba(227, 18, 31, .1); }
 @media (max-width: 900px) { .settings { grid-template-columns: 1fr; } .set-tabs { flex-direction: row; overflow-x: auto; position: static; } .set-tabs button { white-space: nowrap; } .grid3 { grid-template-columns: 1fr; } }
+
+/* 2.2: canais, cargos e tags */
+.side { order: 0; } .chanbar { order: 1; } .main { order: 2; } .members { order: 3; }
+body.with-chanbar .app { grid-template-columns: 260px 230px 1fr; }
+body.with-chanbar.with-members .app { grid-template-columns: 260px 230px 1fr 230px; }
+.chanbar { background: var(--s1); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding-bottom: 10px; }
+.cbar-head { display: flex; align-items: center; gap: 8px; padding: 14px 12px 10px 16px; border-bottom: 1px solid var(--line); }
+.cbar-head b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbar-head small { color: var(--mute); font-size: 11.5px; }
+.cbar-head .grow { min-width: 0; }
+.chanbar .side-title .mini { width: 22px; height: 22px; font-size: 14px; }
+.item.chan { padding: 5px 9px; } .item.chan .ic { width: 16px; text-align: center; color: var(--mute); }
+.item.chan small { color: var(--mute); font-size: 11px; }
+.vmembers { margin: 0 8px 4px 34px; display: flex; flex-direction: column; gap: 2px; }
+.vm { display: flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 2px 4px; }
+.vm .av { width: 20px; height: 20px; border: 2px solid transparent; border-radius: 50%; }
+.vm.talk .av { border-color: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.vnow { display: flex; align-items: center; gap: 8px; margin: 10px 8px 0; padding: 8px 10px; border: 1px solid rgba(25, 230, 164, .35); background: rgba(25, 230, 164, .06); font-size: 12.5px; }
+.chanbtn { display: none; }
+.gtag { display: inline-block; vertical-align: middle; font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 0 5px; margin-left: 5px; border: 1px solid var(--c, var(--red)); color: var(--c, var(--red2)); line-height: 15px; white-space: nowrap; }
+.rolepill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 1px 8px; border: 1px solid var(--line2); margin: 2px 4px 2px 0; }
+.rolepill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--mute)); }
+.rolechecks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.rolechecks .check { margin-top: 8px; }
+.check.dim { opacity: .45; cursor: not-allowed; }
+.rs-body { min-height: 120px; max-height: 60vh; overflow-y: auto; margin: 12px 0; padding-right: 4px; }
+@media (max-width: 900px) {
+  body.with-chanbar .app, body.with-chanbar.with-members .app { grid-template-columns: 1fr; }
+  .chanbar { position: fixed; left: 0; top: 0; bottom: 0; width: min(280px, 84vw); z-index: 20; transform: translateX(-105%); transition: transform .2s; }
+  .chanbar.open { transform: none; }
+  .chanbtn { display: inline-grid; }
+  .rolechecks { grid-template-columns: 1fr; }
+}

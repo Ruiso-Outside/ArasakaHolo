@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.1.1";
+  const VERSION = "2.2.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -37,7 +37,7 @@
     keys: store.get("holo.pins", {}),       // nick (minúsculo) -> chave pública conferida
     pendingWhois: new Map(), replay: new C.Replay(),
     settings: { sound: true, notify: false, calls: "contacts", ...store.get("holo.settings", {}) },
-    unreadTotal: 0, membersOpen: store.get("holo.members", null),
+    unreadTotal: 0, membersOpen: store.get("holo.members", null), userTags: {}, perms: [], myTags: [], tagDefs: [],
   };
   const saveSettings = () => store.set("holo.settings", S.settings);
   const savePins = () => store.set("holo.pins", S.keys);
@@ -103,7 +103,8 @@
   function roomChannel(name, pw, pub) {
     const key = C.roomKey(name, pw), rid = C.roomId(key), cid = "r:" + rid;
     if (S.chans.has(cid)) return S.chans.get(cid);
-    const ch = { cid, kind: "room", name: name.trim(), pw: pw || "", key, rid, pub: !!pub, topic: "", members: new Map(), msgs: [], unread: 0, loaded: false };
+    const ch = { cid, kind: "room", name: name.trim(), pw: pw || "", key, rid, pub: !!pub, topic: "", members: new Map(), msgs: [], unread: 0, loaded: false,
+      cur: "main", cunread: {}, histLoaded: new Set(), voice: {}, struct: null };
     S.chans.set(cid, ch);
     return ch;
   }
@@ -118,12 +119,18 @@
   function addMsg(ch, m) {
     if (m.id && ch.msgs.some((x) => x.id === m.id && x.n === m.n)) return;
     ch.msgs.push(m);
-    if (ch.msgs.length > 500) ch.msgs.splice(0, ch.msgs.length - 500);
+    if (ch.msgs.length > 1500) ch.msgs.splice(0, ch.msgs.length - 1500);
     if (m.ttl) m.exp = (m.ts * 1000 || Date.now()) + m.ttl * 1000;
-    if (ch.cid !== S.cur || document.hidden) { if (!m.sys && !m.mine && !m.hist) { ch.unread++; notify(ch.kind === "dm" ? `${m.n} (privada)` : `${m.n} em ${ch.name}`, m.t.slice(0, 120)); } }
+    const here = ch.kind !== "room" || (m.chan || "main") === ch.cur;
+    if (ch.cid !== S.cur || document.hidden || !here) {
+      if (!m.sys && !m.mine && !m.hist) {
+        if (ch.kind === "room") ch.cunread[m.chan || "main"] = (ch.cunread[m.chan || "main"] || 0) + 1;
+        ch.unread++; notify(ch.kind === "dm" ? `${m.n} (privada)` : `${m.n} em ${ch.name}`, m.t.slice(0, 120));
+      }
+    }
     if (ch.kind === "dm" && !m.sys) saveDms();
     setTitle();
-    if (ch.cid === S.cur) appendMsg(ch, m); else renderLists();
+    if (ch.cid === S.cur && here) appendMsg(ch, m); else { renderLists(); if (ch.cid === S.cur) renderChanbar(); }
   }
   const sys = (ch, text) => addMsg(ch, { sys: true, t: text, at: Date.now() });
 
@@ -178,6 +185,7 @@
     switch (ev.op) {
       case "welcome":
         S.online = ev.online; S.ice = ev.ice || []; S.myNick = ev.nick; S.admin = !!ev.admin;
+        S.perms = ev.perms || []; S.myTags = ev.tags || []; S.tagDefs = ev.tag_defs || S.tagDefs;
         $("#navAdmin").hidden = !S.admin;
         setTimeout(checkAccount, 500);
         if (ev.motd && ev.motd !== store.get("holo.motdSeen", "")) showBanner(`<span>📢 ${esc(ev.motd)}</span>`, "info"), store.set("holo.motdSeen", ev.motd);
@@ -197,13 +205,46 @@
       }
       case "room_settings": {
         const ch = byRid(ev.room); if (!ch) return;
-        const before = ch.settings || {};
-        ch.settings = { owner: ev.owner, history: ev.history, bans: ev.bans || [] };
-        if (ev.kicked) sys(ch, `${ev.by} ${ev.ban ? "baniu" : "tirou"} ${ev.kicked} da sala`);
-        else if (ev.cleared) { sys(ch, `${ev.by} apagou o histórico guardado da sala`); }
-        else if (before.history && before.history !== ev.history) sys(ch, `${ev.by} mudou a sala para ${HIST[ev.history] || ev.history}`);
+        if (ev.cleared) sys(ch, `${ev.by} apagou o histórico guardado da sala`);
         if (ev.unlisted) { ch.pub = false; saveRooms(); }
-        if (ch.cid === S.cur) { renderTop(); renderMembers(); }
+        return;
+      }
+      case "room_structure": {
+        const ch = byRid(ev.room); if (!ch) return;
+        ch.struct = ev.structure;
+        ch.settings = { owner: ev.structure.owner, history: ev.structure.history, bans: ev.structure.bans || [] };
+        if (ev.kicked) sys(ch, `${ev.by} ${ev.ban ? "baniu" : "tirou"} ${ev.kicked} da sala`);
+        else if (ev.cleared) { const c = st(ch).channels.find((x) => x.id === ev.chan); addMsg(ch, { sys: true, chan: ev.chan === "*" ? ch.cur : ev.chan, t: `${ev.by} apagou o histórico guardado ${ev.chan === "*" ? "de todos os canais" : c ? "de #" + chName(ch, c) : ""}`, at: Date.now() }); }
+        const cur = st(ch).channels.find((c) => c.id === ch.cur);
+        if (!cur || !chanVisible(ch, cur)) ch.cur = (st(ch).channels.find((c) => c.type === "text" && chanVisible(ch, c)) || { id: "main" }).id;
+        const a = calls.active();
+        if (a && a.kind === "room" && a.target === ch.rid) { const vc = st(ch).channels.find((c) => c.id === a.chan); if (!vc || !chanVisible(ch, vc)) calls.hangup("o canal de voz foi apagado ou fechado para você"); }
+        if (ch.cid === S.cur) { renderChanbar(); renderTop(); renderMembers(); renderView(); }
+        if (!$("#modal").hidden && $("#rsBody") && S.rsOpen && S.rsOpen.ch === ch) roomSettings(ch, S.rsOpen.tab);   // configurações abertas: mostra o que mudou
+        return;
+      }
+      case "voice": {
+        const ch = byRid(ev.room); if (!ch) return;
+        const l = new Set(ch.voice[ev.chan] || []);
+        if (ev.on) { for (const k of Object.keys(ch.voice)) ch.voice[k] = (ch.voice[k] || []).filter((n) => n !== ev.nick); l.add(ev.nick); } else l.delete(ev.nick);
+        ch.voice[ev.chan] = [...l];
+        const a = calls.active();
+        if (a && a.kind === "room" && a.target === ch.rid && a.chan === ev.chan && low(ev.nick) !== low(S.id.nick)) { if (ev.on) calls.offerTo(ev.nick); else calls.gone(ev.nick, ch.rid); }
+        if (ch.cid === S.cur) { renderChanbar(); renderMembers(); }
+        return;
+      }
+      case "user_tags": {
+        const ch = byRid(ev.room); if (!ch) return;
+        const p = ch.members.get(ev.nick); if (p) p.t = ev.t;
+        S.userTags[low(ev.nick)] = ev.t;
+        if (ch.cid === S.cur) { renderMembers(); renderView(); }
+        return;
+      }
+      case "my_tags": {
+        S.myTags = ev.tags || []; S.perms = ev.perms || []; S.admin = !!ev.admin;
+        $("#navAdmin").hidden = !S.admin;
+        toast("As suas tags mudaram", "ok");
+        if (S.cur === "admin" && !S.admin) select("lobby"); else { renderChanbar(); renderTop(); }
         return;
       }
       case "rooms": S.rooms = ev.rooms || []; S.online = ev.online || S.online; S.roomsAt = Date.now(); if (S.cur === "lobby") renderView(); renderLists(); return;
@@ -214,24 +255,29 @@
         for (const n of ev.members || []) if (!ch.members.has(n)) ch.members.set(n, { a: 0, c: "" });
         const first = !ch.loaded;
         ch.settings = ev.settings || { owner: "", history: "off", bans: [] };
+        ch.struct = ev.structure || ch.struct;
+        ch.voice = ev.voice || {};
         ch.manager = !!ev.manager;
+        const mainC = st(ch).channels.find((c) => c.id === "main") || { history: ch.settings.history };
+        ch.histLoaded.add("main");
         if (ev.history && ev.history.length && first) {
-          for (const h of ev.history) handleRoomBlob(ch, h.blob, h.t, true);
-          sys(ch, `— acima: ${HIST[ch.settings.history] || "histórico"} —`);
-        } else if (first && ch.settings.history === "off") sys(ch, "Esta sala não guarda histórico: só vê as mensagens quem está aqui na hora.");
+          for (const h of ev.history) handleRoomBlob(ch, h.blob, h.t, true, "main");
+          sys(ch, `— acima: ${HIST[mainC.history] || "histórico"} —`);
+        } else if (first && (mainC.history || "off") === "off") sys(ch, "Este canal não guarda histórico: só vê as mensagens quem está aqui na hora.");
         ch.loaded = true;
+        if (ch.cur !== "main" && !ch.histLoaded.has(ch.cur)) selectChan(ch, ch.cur);
         if (ch.pub && ch.manager) S.net.send({ op: "publish", room: ch.rid, name: ch.name, topic: ch.topic || "" });
-        if (ch.cid === S.cur) { renderView(); renderTop(); } renderLists(); renderMembers();
+        if (ch.cid === S.cur) { renderView(); renderTop(); renderChanbar(); } renderLists(); renderMembers();
         return;
       }
       case "presence": {
         const ch = byRid(ev.room); if (!ch) return;
-        if (ev.on) { ch.members.set(ev.nick, { a: ev.a | 0, c: ev.c || "" }); sys(ch, `${ev.nick} entrou na sala`); }
+        if (ev.on) { ch.members.set(ev.nick, { a: ev.a | 0, c: ev.c || "", t: ev.t || [] }); sys(ch, `${ev.nick} entrou na sala`); }
         else { ch.members.delete(ev.nick); sys(ch, `${ev.nick} saiu da sala`); calls.gone(ev.nick, ev.room); }
-        if (ch.cid === S.cur) renderMembers(); renderTop();
+        if (ch.cid === S.cur) { renderMembers(); renderChanbar(); } renderTop();
         return;
       }
-      case "msg": { const ch = byRid(ev.room); if (ch) handleRoomBlob(ch, ev.blob, ev.t, false); return; }
+      case "msg": { const ch = byRid(ev.room); if (ch) handleRoomBlob(ch, ev.blob, ev.t, false, ev.chan || "main"); return; }
       case "dm": return handleDm(ev);
       case "dm_ok": {
         for (const ch of S.chans.values()) if (ch.kind === "dm") for (const m of ch.msgs) if (m.ref === ev.ref) { m.status = ev.stored ? "guardada: chega quando entrar" : "entregue"; if (ch.cid === S.cur) renderView(); }
@@ -245,13 +291,13 @@
         return toast(ev.msg || "erro do servidor", "err");
     }
   }
-  function handleRoomBlob(ch, blob, t, hist) {
-    const b = C.openRoom(ch.key, blob);
+  function handleRoomBlob(ch, blob, t, hist, chan = "main") {
+    const b = C.openRoom(ch.key, blob, chan);
     if (!b || !S.replay.fresh(b)) return;
     const mine = b.k === S.id.pkB64;
     if (b.d) { if (!hist && !mine && b.d.call) calls.onSignal(b.n, b.d, ch.rid); return; }
     if (hist && b.ttl && Date.now() / 1000 - b.ts > b.ttl) return;
-    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
+    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, chan, at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
   }
   function handleDm(ev) {
     const b = C.openDm(S.id, ev.from_pk, ev.blob);
@@ -310,7 +356,9 @@
     const ttl = +$("#ttl").value || 0;
     const extra = { p: { a: S.profile.a, c: S.profile.c } };
     if (ch.kind === "room") {
-      S.net.send({ op: "msg", room: ch.rid, blob: C.sealRoom(ch.key, S.id, text, ttl, extra), ttl });
+      const c = curChan(ch);
+      if (c.ro && !can(ch, "announce")) return toast("Canal só de leitura: você não tem cargo para escrever aqui", "err");
+      S.net.send({ op: "msg", room: ch.rid, chan: c.id, blob: C.sealRoom(ch.key, S.id, text, ttl, extra, c.id), ttl });
     } else {
       if (!ch.pk) return toast("Ainda buscando a chave dessa pessoa", "err");
       const blob = C.sealDm(S.id, ch.pk, text, ttl, extra);
@@ -337,7 +385,9 @@
   const calls = new window.HoloCalls.Calls({
     me: () => S.id.nick, ice: () => S.ice, sendDm: sendSignalDm, sendRoom: sendSignalRoom,
     canRing: (nick) => S.settings.calls === "all" || (S.settings.calls === "contacts" && (S.chans.has("d:" + low(nick)) || [...S.chans.values()].some((c) => c.kind === "room" && [...c.members.keys()].some((n) => low(n) === low(nick))))),
-    onChange: () => { renderCallbar(); renderTop(); renderLists(); },
+    onChange: () => { renderCallbar(); renderTop(); renderLists(); renderChanbar(); },
+    onVoiceJoin: (rid, chan) => S.net.send({ op: "voice", room: rid, chan, on: true }),
+    onVoiceLeave: (rid, chan) => S.net.send({ op: "voice", room: rid, chan, on: false }),
     onIncoming: (nick) => incomingCall(nick),
     onEnded: (t) => toast(t),
     pickScreen: MODULE ? pickScreenModule : null,
@@ -364,6 +414,260 @@
       modal(`<h2>Compartilhar qual tela?</h2><div class="pick">${list.map((s, i) => `<button class="btn" data-i="${i}">${esc(s.name || "Tela " + (i + 1))}</button>`).join("")}</div><div class="row end"><button class="btn ghost" data-close>Cancelar</button></div>`, (box, close) => {
         box.querySelectorAll("[data-i]").forEach((b) => b.onclick = async () => { await window.piphin.invoke("setScreen", list[+b.dataset.i].id); close(); resolve(true); });
       }, { onClose: () => resolve(false) });
+    });
+  }
+
+  // ------------------------------------------------------------------ tags globais e cargos das salas
+  const GPERM_NAMES = { public_rooms: "Criar salas públicas (na lista)", users: "Gerenciar contas (desativar, apagar, duas etapas)", invites: "Convites sem limite e ver todos",
+    moderate: "Moderar qualquer sala", motd: "Aviso para todos", tags: "Criar tags e dar tags" };
+  const RPERM_NAMES = { room: "Configurar a sala", channels: "Criar e editar canais", roles: "Criar e dar cargos", kick: "Expulsar", ban: "Banir", history: "Histórico (mudar e apagar)", announce: "Escrever em canais só de leitura" };
+  const RPERMS = Object.keys(RPERM_NAMES);
+  const tagDef = (id) => (S.tagDefs || []).find((t) => t.id === id);
+  const myRank = () => Math.max(0, ...(S.myTags || []).map((i) => (tagDef(i) || {}).pos || 0));
+  function topTag(ids) { const t = (ids || []).map(tagDef).filter(Boolean).sort((a, b) => b.pos - a.pos)[0]; return t || null; }
+  const tagPill = (ids) => { const t = topTag(ids); return t ? `<span class="gtag" style="--c:${esc(t.color)}" title="Tag ${esc(t.name)}">${esc(t.name)}</span>` : ""; };
+  function tagsOf(nick) { for (const c of S.chans.values()) if (c.kind === "room") { const p = c.members.get(nick); if (p && p.t) return p.t; } return S.userTags[low(nick)] || []; }
+
+  // nomes de canais e cargos chegam cifrados com a chave da sala
+  function chName(ch, c) { const n = c.n ? C.openName(ch.key, c.n) : ""; return n || (c.id === "main" ? "geral" : c.type === "voice" ? "Voz" : "canal"); }
+  const roleName = (ch, r) => C.openName(ch.key, r.n) || "cargo";
+  const st = (ch) => ch.struct || { owner: "", history: "off", bans: [], channels: [{ id: "main", type: "text", n: "", history: "off", roles: [] }], roles: [], mroles: {} };
+  const memberRoles = (ch, nick) => ((st(ch).mroles || {})[low(nick)] || {}).roles || [];
+  const isOwner = (ch, nick) => low(st(ch).owner || "") === low(nick);
+  function roomPerms(ch, nick = S.id.nick) {
+    if (isOwner(ch, nick) || (low(nick) === low(S.id.nick) && (S.perms || []).includes("moderate"))) return RPERMS;
+    const mine = memberRoles(ch, nick), p = new Set();
+    for (const r of st(ch).roles) if (mine.includes(r.id)) for (const x of r.perms || []) p.add(x);
+    return [...p];
+  }
+  const can = (ch, perm) => roomPerms(ch).includes(perm);
+  function roomRank(ch, nick = S.id.nick) {
+    if (isOwner(ch, nick)) return 1001;
+    if (low(nick) === low(S.id.nick) && (S.perms || []).includes("moderate")) return 1000;
+    const mine = memberRoles(ch, nick);
+    return Math.max(0, ...st(ch).roles.filter((r) => mine.includes(r.id)).map((r) => r.pos));
+  }
+  const topRole = (ch, nick) => st(ch).roles.filter((r) => memberRoles(ch, nick).includes(r.id)).sort((a, b) => b.pos - a.pos)[0] || null;
+  const chanVisible = (ch, c) => !c.roles || !c.roles.length || can(ch, "room") || c.roles.some((r) => memberRoles(ch, S.id.nick).includes(r));
+  const curChan = (ch) => st(ch).channels.find((c) => c.id === ch.cur) || st(ch).channels.find((c) => c.type === "text") || { id: "main", type: "text" };
+  const nickColor = (ch, nick, p) => { const r = ch && ch.kind === "room" ? topRole(ch, nick) : null; return r ? r.color : AV.colorOf(nick, p && p.c); };
+
+  // ------------------------------------------------------------------ canais: trocar, histórico, voz
+  async function selectChan(ch, id) {
+    const c = st(ch).channels.find((x) => x.id === id);
+    if (!c || !chanVisible(ch, c)) return;
+    if (c.type === "voice") return joinVoice(ch, id);
+    ch.cur = id;
+    ch.cunread[id] = 0;
+    ch.unread = Object.values(ch.cunread).reduce((a, b) => a + b, 0);
+    renderChanbar(); renderTop(); renderView(); renderLists();
+    $("#input").placeholder = `Mensagem em #${chName(ch, c)}`;
+    if (!ch.histLoaded.has(id) && S.net) {
+      ch.histLoaded.add(id);
+      try {
+        const r = await ask({ op: "chan_history", room: ch.rid, chan: id }, "chan_history");
+        if (r.op === "error") return;
+        for (const h of r.history || []) handleRoomBlob(ch, h.blob, h.t, true, id);
+        if ((r.history || []).length) addMsg(ch, { sys: true, chan: id, t: `— acima: ${HIST[c.history] || "histórico"} —`, at: Date.now() });
+        else if ((c.history || "off") === "off") addMsg(ch, { sys: true, chan: id, t: "Este canal não guarda histórico: só vê as mensagens quem está aqui na hora.", at: Date.now() });
+      } catch {}
+    }
+  }
+  async function joinVoice(ch, id) {
+    const a = calls.active();
+    if (a && a.kind === "room" && a.target === ch.rid && a.chan === id) return;
+    if (a) calls.hangup();
+    try { await calls.joinRoom(ch.rid, id); } catch (e) { toast(micError(e), "err"); }
+  }
+
+  // ------------------------------------------------------------------ barra de canais da sala
+  function renderChanbar() {
+    const ch = S.chans.get(S.cur), el = $("#chanbar");
+    const show = !!(ch && ch.kind === "room");
+    el.hidden = !show;
+    document.body.classList.toggle("with-chanbar", show);
+    if (!show) return;
+    const s = st(ch), a = calls.active();
+    const texts = s.channels.filter((c) => c.type === "text" && chanVisible(ch, c));
+    const voices = s.channels.filter((c) => c.type === "voice" && chanVisible(ch, c));
+    const manageAny = ["room", "channels", "roles", "kick", "ban", "history"].some((p) => can(ch, p));
+    el.innerHTML = `<div class="cbar-head"><div class="grow"><b>${ch.pw ? "🔒 " : ""}${esc(ch.name)}</b><small>${ch.members.size} na sala · dono: ${esc(s.owner || "?")}</small></div>
+        <button class="mini" id="rsBtn" title="${manageAny ? "Configurar a sala" : "Sobre a sala"}">⚙</button></div>
+      <div class="side-title">CANAIS DE TEXTO ${can(ch, "channels") ? '<button class="mini" data-newchan="text" title="Criar canal de texto">+</button>' : ""}</div>
+      ${texts.map((c) => `<button class="item chan ${ch.cur === c.id ? "active" : ""}" data-chan="${esc(c.id)}"><span class="ic">${c.ro ? "📢" : "#"}</span><span class="grow">${esc(chName(ch, c))}</span>${c.roles && c.roles.length ? '<span title="Só alguns cargos veem">🔒</span>' : ""}${ch.cunread[c.id] ? `<em>${ch.cunread[c.id]}</em>` : ""}</button>`).join("")}
+      <div class="side-title">CANAIS DE VOZ ${can(ch, "channels") ? '<button class="mini" data-newchan="voice" title="Criar canal de voz">+</button>' : ""}</div>
+      ${voices.map((c) => { const inIt = a && a.kind === "room" && a.target === ch.rid && a.chan === c.id; const people = (ch.voice[c.id] || []);
+        return `<button class="item chan voice ${inIt ? "active" : ""}" data-chan="${esc(c.id)}" title="${inIt ? "Você está aqui" : "Entrar na voz"}"><span class="ic">🔊</span><span class="grow">${esc(chName(ch, c))}</span>${people.length ? `<small>${people.length}</small>` : ""}</button>
+        ${people.length ? `<div class="vmembers">${people.map((n) => { const p = ch.members.get(n) || {}; const peer = inIt && a.peers.get(n); return `<div class="vm ${peer && peer.level > 0.04 ? "talk" : ""}">${avatar(p.a, p.c, n)}<span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}</span></div>`; }).join("")}</div>` : ""}`; }).join("") || '<p class="empty-s">Nenhum canal de voz</p>'}
+      ${a && a.kind === "room" && a.target === ch.rid ? `<div class="vnow"><span class="live">●</span><span class="grow">Na voz: <b>${esc(chName(ch, s.channels.find((c) => c.id === a.chan) || { id: a.chan, type: "voice" }))}</b></span><button class="btn sm danger" id="vLeave">SAIR</button></div>` : ""}`;
+    el.querySelectorAll("[data-chan]").forEach((b) => b.onclick = () => { selectChan(ch, b.dataset.chan); el.classList.remove("open"); $("#scrim").hidden = true; });
+    el.querySelectorAll("[data-newchan]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); chanDialog(ch, null, b.dataset.newchan); });
+    $("#rsBtn", el).onclick = () => roomSettings(ch);
+    const vl = $("#vLeave", el); if (vl) vl.onclick = () => calls.hangup();
+  }
+
+  // ------------------------------------------------------------------ configurações da sala (abas)
+  const HIST_OPTS = `<option value="off">Sem histórico</option><option value="1d">Guardar 1 dia</option><option value="7d">Guardar 7 dias</option><option value="30d">Guardar 30 dias</option><option value="forever">Guardar sempre (últimas 1000)</option>`;
+  function roomSettings(ch, tab) {
+    const s = st(ch);
+    const tabs = [["geral", "Geral"], ["canais", "Canais"], ["cargos", "Cargos"], ["membros", "Membros"], ["banidos", "Banidos"]].filter(([k]) =>
+      k === "geral" || (k === "canais" && can(ch, "channels")) || (k === "cargos" && can(ch, "roles")) || (k === "membros" && ["roles", "kick", "ban"].some((p) => can(ch, p))) || (k === "banidos" && can(ch, "ban")));
+    tab = tab || "geral";
+    S.rsOpen = { ch, tab };
+    const listed = ch.pub || S.rooms.some((r) => low(r.name) === low(ch.name));
+    const close = modal(`<h2>${esc(ch.name)}</h2><div class="tabs-row">${tabs.map(([k, t]) => `<button class="btn sm ${k === tab ? "primary" : ""}" data-rt="${k}">${t}</button>`).join("")}</div><div id="rsBody" class="rs-body"></div>
+      <div class="row end"><button class="btn danger" id="leave">Sair da sala</button><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
+      box.querySelectorAll("[data-rt]").forEach((b) => b.onclick = () => { close(); roomSettings(ch, b.dataset.rt); });
+      $("#leave", box).onclick = () => { close(); leaveRoom(ch); };
+      const body = $("#rsBody", box);
+      const err = (r) => { if (r && r.op === "error") { toast(r.msg, "err"); return true; } return false; };
+      if (tab === "geral") {
+        const pubOk = (S.perms || []).includes("public_rooms") && can(ch, "room") && !ch.pw;
+        body.innerHTML = `<p class="mute">${ch.pw ? "Sala com senha: só quem souber o nome e a senha encontra." : listed ? "Sala pública: aparece na lista." : "Sala sem senha fora da lista."} Dono: <b>${esc(s.owner)}</b>. Você: <b>${roomPerms(ch).length === RPERMS.length ? "pode tudo aqui" : roomPerms(ch).map((p) => RPERM_NAMES[p]).join(", ") || "membro"}</b>.</p>
+          ${can(ch, "room") && !ch.pw ? `<label class="field">Assunto (aparece na lista)<input id="topic" maxlength="140" value="${esc(ch.topic)}"></label>` : ""}
+          ${pubOk ? `<label class="check"><input type="checkbox" id="pubChk" ${listed ? "checked" : ""}> Mostrar na lista de salas públicas</label>` : (!ch.pw && can(ch, "room") ? '<p class="mute small">Colocar na lista pública: só quem tem tag com a permissão de salas públicas.</p>' : "")}
+          ${can(ch, "history") ? `<label class="field">Histórico padrão (canais novos e o #geral)<select id="hist">${HIST_OPTS}</select></label><div class="row"><button class="btn danger" id="clearAll">APAGAR O HISTÓRICO DE TODOS OS CANAIS</button></div>` : ""}
+          ${can(ch, "room") || can(ch, "history") ? '<div class="row end"><button class="btn primary" id="save">SALVAR</button></div>' : ""}`;
+        const h = $("#hist", body); if (h) h.value = s.history || "off";
+        const ca = $("#clearAll", body); if (ca) ca.onclick = async () => { if (!confirm("Apagar as mensagens guardadas de todos os canais desta sala?")) return; if (!err(await ask({ op: "room_clear", room: ch.rid, chan: "*" }, "room_done"))) toast("Histórico apagado", "ok"); };
+        const sv = $("#save", body);
+        if (sv) sv.onclick = async () => {
+          if (h && h.value !== s.history && err(await ask({ op: "room_set", room: ch.rid, history: h.value }, "room_done"))) return;
+          const t = $("#topic", body); if (t) ch.topic = t.value.trim();
+          const p = $("#pubChk", body);
+          if (p && p.checked) { ch.pub = true; S.net.send({ op: "publish", room: ch.rid, name: ch.name, topic: ch.topic }); }
+          else if (p && listed) { ch.pub = false; if (err(await ask({ op: "unpublish", room: ch.rid }, "unpublished"))) return; }
+          saveRooms(); S.net.send({ op: "rooms" }); toast("Sala salva", "ok"); close();
+        };
+      } else if (tab === "canais") {
+        body.innerHTML = `<div class="row"><button class="btn primary" id="newT">+ CANAL DE TEXTO</button><button class="btn" id="newV">+ CANAL DE VOZ</button></div>
+          <table class="adm"><tbody>${s.channels.map((c) => `<tr><td>${c.type === "voice" ? "🔊" : c.ro ? "📢" : "#"} <b>${esc(chName(ch, c))}</b><br><span class="mute small">${c.type === "voice" ? "voz" : esc(HIST[c.history] || "sem histórico") + (c.ro ? " · só leitura" : "")}${c.roles && c.roles.length ? " · só: " + c.roles.map((id) => esc(roleName(ch, s.roles.find((r) => r.id === id) || { n: "" }))).join(", ") : ""}</span></td>
+            <td class="acts"><button class="btn sm" data-ec="${esc(c.id)}">EDITAR</button><button class="btn sm danger" data-dc="${esc(c.id)}">APAGAR</button></td></tr>`).join("")}</tbody></table>`;
+        $("#newT", body).onclick = () => { close(); chanDialog(ch, null, "text"); };
+        $("#newV", body).onclick = () => { close(); chanDialog(ch, null, "voice"); };
+        body.querySelectorAll("[data-ec]").forEach((b) => b.onclick = () => { close(); chanDialog(ch, s.channels.find((c) => c.id === b.dataset.ec)); });
+        body.querySelectorAll("[data-dc]").forEach((b) => b.onclick = async () => { const c = s.channels.find((x) => x.id === b.dataset.dc); if (!confirm(`Apagar o canal ${chName(ch, c)}? As mensagens guardadas dele somem.`)) return; if (!err(await ask({ op: "room_chan_del", room: ch.rid, chan: c.id }, "room_done"))) { close(); roomSettings(ch, "canais"); } });
+      } else if (tab === "cargos") {
+        const mine = roomRank(ch);
+        body.innerHTML = `<p class="mute small">Cargos mais altos ficam em cima. Você só cria, edita e dá cargos abaixo do seu (posição menor que ${mine > 1000 ? "a do dono" : mine}).</p>
+          <div class="row"><button class="btn primary" id="newR">+ NOVO CARGO</button></div>
+          <table class="adm"><tbody>${s.roles.map((r) => `<tr><td><span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span> <span class="mute small">posição ${r.pos}</span><br><span class="mute small">${(r.perms || []).map((p) => RPERM_NAMES[p]).join(", ") || "sem permissões (só identifica)"}</span></td>
+            <td class="acts">${r.pos < mine ? `<button class="btn sm" data-er="${esc(r.id)}">EDITAR</button><button class="btn sm danger" data-dr="${esc(r.id)}">APAGAR</button>` : '<span class="mute small">acima de você</span>'}</td></tr>`).join("") || '<tr><td class="mute">Nenhum cargo ainda.</td></tr>'}</tbody></table>`;
+        $("#newR", body).onclick = () => { close(); roleDialog(ch, null); };
+        body.querySelectorAll("[data-er]").forEach((b) => b.onclick = () => { close(); roleDialog(ch, s.roles.find((r) => r.id === b.dataset.er)); });
+        body.querySelectorAll("[data-dr]").forEach((b) => b.onclick = async () => { if (!confirm("Apagar este cargo? Quem tem ele perde as permissões.")) return; if (!err(await ask({ op: "room_role_del", room: ch.rid, id: b.dataset.dr }, "room_done"))) { close(); roomSettings(ch, "cargos"); } });
+      } else if (tab === "membros") {
+        const nicks = [...new Set([...ch.members.keys(), ...Object.values(s.mroles || {}).map((m) => m.nick)])].sort((a, b) => roomRank(ch, b) - roomRank(ch, a) || a.localeCompare(b));
+        body.innerHTML = `<table class="adm"><tbody>${nicks.map((n) => { const roles = memberRoles(ch, n).map((id) => s.roles.find((r) => r.id === id)).filter(Boolean);
+          const below = low(n) !== low(S.id.nick) && roomRank(ch, n) < roomRank(ch);
+          return `<tr><td><b style="color:${esc(nickColor(ch, n, ch.members.get(n)))}">${esc(n)}</b>${isOwner(ch, n) ? ' <span class="tag">DONO</span>' : ""}${ch.members.has(n) ? ' <span class="live">●</span>' : ""}<br>${roles.map((r) => `<span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span>`).join(" ") || '<span class="mute small">sem cargo</span>'}</td>
+            <td class="acts">${below && can(ch, "roles") ? `<button class="btn sm" data-mr="${esc(n)}">CARGOS</button>` : ""}${below && can(ch, "kick") && ch.members.has(n) ? `<button class="btn sm" data-kick="${esc(n)}">EXPULSAR</button>` : ""}${below && can(ch, "ban") ? `<button class="btn sm danger" data-ban="${esc(n)}">BANIR</button>` : ""}</td></tr>`; }).join("")}</tbody></table>`;
+        body.querySelectorAll("[data-mr]").forEach((b) => b.onclick = () => { close(); memberRolesDialog(ch, b.dataset.mr); });
+        body.querySelectorAll("[data-kick]").forEach((b) => b.onclick = async () => { if (!err(await ask({ op: "room_kick", room: ch.rid, nick: b.dataset.kick }, "room_done"))) { close(); roomSettings(ch, "membros"); } });
+        body.querySelectorAll("[data-ban]").forEach((b) => b.onclick = async () => { if (!confirm(`Banir ${b.dataset.ban} desta sala?`)) return; if (!err(await ask({ op: "room_kick", room: ch.rid, nick: b.dataset.ban, ban: true }, "room_done"))) { close(); roomSettings(ch, "membros"); } });
+      } else {
+        body.innerHTML = (s.bans || []).length ? `<div class="bans">${s.bans.map((n) => `<span class="ban">${esc(n)} <button class="link inline" data-unban="${esc(n)}">desbanir</button></span>`).join("")}</div>` : '<p class="mute">Ninguém banido.</p>';
+        body.querySelectorAll("[data-unban]").forEach((b) => b.onclick = async () => { if (!err(await ask({ op: "room_unban", room: ch.rid, nick: b.dataset.unban }, "room_done"))) { close(); roomSettings(ch, "banidos"); } });
+      }
+    }, { wide: true });
+    return close;
+  }
+  function chanDialog(ch, c, type) {
+    const s = st(ch);
+    type = c ? c.type : type;
+    modal(`<h2>${c ? "Editar canal" : type === "voice" ? "Novo canal de voz" : "Novo canal de texto"}</h2>
+      <label class="field">Nome<input id="cn" maxlength="40" value="${esc(c ? chName(ch, c) : "")}" placeholder="${type === "voice" ? "ex.: Bate-papo" : "ex.: anúncios"}"></label>
+      ${type === "text" ? `<label class="field">Histórico<select id="ch">${HIST_OPTS}</select></label><label class="check"><input type="checkbox" id="cro" ${c && c.ro ? "checked" : ""}> Só leitura (só escreve quem tem cargo com essa permissão, e o dono)</label>` : ""}
+      ${s.roles.length ? `<div class="field">Quem vê este canal<div class="rolechecks">${s.roles.map((r) => `<label class="check"><input type="checkbox" data-role="${esc(r.id)}" ${c && (c.roles || []).includes(r.id) ? "checked" : ""}> <span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span></label>`).join("")}</div><small class="mute">Nenhum marcado: todos da sala veem.</small></div>` : ""}
+      <p class="mute small">O nome vai cifrado com a chave da sala: o servidor não lê.</p>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${c ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
+      const h = $("#ch", box); if (h) h.value = c ? (c.history || "off") : (s.history || "off");
+      $("#go", box).onclick = async () => {
+        const name = $("#cn", box).value.trim();
+        if (!name) return toast("Dê um nome ao canal", "err");
+        const roles = [...box.querySelectorAll("[data-role]")].filter((x) => x.checked).map((x) => x.dataset.role);
+        const chan = { ...(c ? { id: c.id } : { type }), n: C.sealName(ch.key, name), roles, ...(type === "text" ? { history: h.value, ro: $("#cro", box).checked } : {}) };
+        const r = await ask({ op: "room_chan_save", room: ch.rid, chan }, "room_done");
+        if (r.op === "error") return toast(r.msg, "err");
+        close(); toast(c ? "Canal salvo" : "Canal criado", "ok");
+      };
+    });
+  }
+  function roleDialog(ch, r) {
+    const mine = roomRank(ch), myPerms = roomPerms(ch);
+    modal(`<h2>${r ? "Editar cargo" : "Novo cargo"}</h2>
+      <div class="two"><label class="field">Nome<input id="rn2" maxlength="30" value="${esc(r ? roleName(ch, r) : "")}" placeholder="ex.: Moderador"></label>
+        <label class="field">Posição (1 a ${Math.min(999, mine - 1)})<input id="rp2" type="number" min="1" max="${mine - 1}" value="${r ? r.pos : Math.max(1, Math.min(10, mine - 1))}"></label></div>
+      <div class="field">Cor<div class="colors" id="rc2"></div></div>
+      <div class="field">Permissões<div class="rolechecks">${RPERMS.map((p) => `<label class="check ${myPerms.includes(p) ? "" : "dim"}"><input type="checkbox" data-p="${p}" ${r && (r.perms || []).includes(p) ? "checked" : ""} ${myPerms.includes(p) ? "" : "disabled"}> ${RPERM_NAMES[p]}</label>`).join("")}</div></div>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${r ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
+      let color = r ? r.color : AV.COLORS[4];
+      const draw = () => { $("#rc2", box).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === color ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join(""); box.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { color = b.dataset.c; draw(); }); };
+      draw();
+      $("#go", box).onclick = async () => {
+        const name = $("#rn2", box).value.trim();
+        if (!name) return toast("Dê um nome ao cargo", "err");
+        const role = { ...(r ? { id: r.id } : {}), n: C.sealName(ch.key, name), color, pos: +$("#rp2", box).value, perms: [...box.querySelectorAll("[data-p]")].filter((x) => x.checked).map((x) => x.dataset.p) };
+        const res = await ask({ op: "room_role_save", room: ch.rid, role }, "room_done");
+        if (res.op === "error") return toast(res.msg, "err");
+        close(); roomSettings(ch, "cargos");
+      };
+    });
+  }
+  function memberRolesDialog(ch, nick) {
+    const s = st(ch), mine = roomRank(ch), has = memberRoles(ch, nick);
+    modal(`<h2>Cargos de ${esc(nick)}</h2><div class="rolechecks">${s.roles.map((r) => `<label class="check ${r.pos < mine ? "" : "dim"}"><input type="checkbox" data-role="${esc(r.id)}" ${has.includes(r.id) ? "checked" : ""} ${r.pos < mine ? "" : "disabled"}> <span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span> <span class="mute small">${(r.perms || []).map((p) => RPERM_NAMES[p]).join(", ")}</span></label>`).join("") || '<p class="mute">Crie cargos primeiro (aba Cargos).</p>'}</div>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">SALVAR</button></div>`, (box, close) => {
+      $("#go", box).onclick = async () => {
+        const roles = [...box.querySelectorAll("[data-role]")].filter((x) => x.checked).map((x) => x.dataset.role);
+        const r = await ask({ op: "room_member_roles", room: ch.rid, nick, roles }, "room_done");
+        if (r.op === "error") return toast(r.msg, "err");
+        close(); toast("Cargos salvos", "ok");
+      };
+    });
+  }
+
+  // ------------------------------------------------------------------ painel: tags
+  async function renderAdminTags(body, v) {
+    const r = await ask({ op: "tags" }, "tags");
+    S.tagDefs = r.tags || S.tagDefs;
+    const mine = myRank();
+    body.innerHTML = `<p class="mute small">Tags dão poderes no HOLO inteiro e aparecem ao lado do nick. Posição maior manda mais: você só cria, edita e dá tags abaixo da sua (${mine}).</p>
+      <div class="row"><button class="btn primary" id="newTag">+ NOVA TAG</button></div>
+      <table class="adm"><tbody>${S.tagDefs.map((t) => `<tr><td><span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span> <span class="mute small">posição ${t.pos}</span><br><span class="mute small">${(t.perms || []).map((p) => GPERM_NAMES[p]).join(", ") || "sem permissões (só identifica)"}</span></td>
+        <td class="acts">${t.fixed ? '<span class="mute small">holo-config.php</span>' : t.pos < mine ? `<button class="btn sm" data-et="${esc(t.id)}">EDITAR</button><button class="btn sm danger" data-dt="${esc(t.id)}">APAGAR</button>` : '<span class="mute small">acima de você</span>'}</td></tr>`).join("")}</tbody></table>`;
+    $("#newTag", body).onclick = () => tagDialog(null, () => renderAdmin(v));
+    body.querySelectorAll("[data-et]").forEach((b) => b.onclick = () => tagDialog(S.tagDefs.find((t) => t.id === b.dataset.et), () => renderAdmin(v)));
+    body.querySelectorAll("[data-dt]").forEach((b) => b.onclick = async () => { if (!confirm("Apagar esta tag? Quem tem ela perde as permissões.")) return; const x = await ask({ op: "adm_tag_del", id: b.dataset.dt }, "tags_done"); if (x.op === "error") return toast(x.msg, "err"); S.tagDefs = x.tags; renderAdmin(v); });
+  }
+  function tagDialog(t, done) {
+    const mine = myRank(), myPerms = S.perms || [];
+    modal(`<h2>${t ? "Editar tag" : "Nova tag"}</h2>
+      <div class="two"><label class="field">Nome<input id="tn" maxlength="20" value="${esc(t ? t.name : "")}" placeholder="ex.: Mod, VIP, Staff"></label><label class="field">Posição (1 a ${mine - 1})<input id="tp" type="number" min="1" max="${mine - 1}" value="${t ? t.pos : Math.min(50, mine - 1)}"></label></div>
+      <div class="field">Cor<div class="colors" id="tc"></div></div>
+      <div class="field">Permissões<div class="rolechecks">${Object.keys(GPERM_NAMES).map((p) => `<label class="check ${myPerms.includes(p) ? "" : "dim"}"><input type="checkbox" data-p="${p}" ${t && (t.perms || []).includes(p) ? "checked" : ""} ${myPerms.includes(p) ? "" : "disabled"}> ${GPERM_NAMES[p]}</label>`).join("")}</div></div>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${t ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
+      let color = t ? t.color : AV.COLORS[6];
+      const draw = () => { $("#tc", box).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === color ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join(""); box.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { color = b.dataset.c; draw(); }); };
+      draw();
+      $("#go", box).onclick = async () => {
+        const tag = { ...(t ? { id: t.id } : {}), name: $("#tn", box).value.trim(), color, pos: +$("#tp", box).value, perms: [...box.querySelectorAll("[data-p]")].filter((x) => x.checked).map((x) => x.dataset.p) };
+        const r = await ask({ op: "adm_tag_save", tag }, "tags_done");
+        if (r.op === "error") return toast(r.msg, "err");
+        S.tagDefs = r.tags; close(); done();
+      };
+    });
+  }
+  function userTagsDialog(u, done) {
+    const mine = myRank();
+    modal(`<h2>Tags de ${esc(u.nick)}</h2><div class="rolechecks">${(S.tagDefs || []).filter((t) => !t.fixed).map((t) => `<label class="check ${t.pos < mine ? "" : "dim"}"><input type="checkbox" data-t="${esc(t.id)}" ${(u.tags || []).includes(t.id) ? "checked" : ""} ${t.pos < mine ? "" : "disabled"}> <span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span> <span class="mute small">${(t.perms || []).map((p) => GPERM_NAMES[p]).join(", ")}</span></label>`).join("")}</div>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">SALVAR</button></div>`, (box, close) => {
+      $("#go", box).onclick = async () => {
+        const tags = [...box.querySelectorAll("[data-t]")].filter((x) => x.checked).map((x) => x.dataset.t);
+        const r = await ask({ op: "adm_user_tags", nick: u.nick, tags }, "adm_done");
+        if (r.op === "error") return toast(r.msg, "err");
+        close(); toast("Tags salvas", "ok"); done();
+      };
     });
   }
 
@@ -401,8 +705,9 @@
     const ch = S.chans.get(S.cur);
     if (ch) ch.unread = 0;
     $("#composer").hidden = !ch;
-    if (ch) $("#input").placeholder = ch.kind === "room" ? `Mensagem em ${ch.name}` : `Mensagem privada para ${ch.name}`;
-    renderLists(); renderTop(); renderView(); renderMembers();
+    if (ch) $("#input").placeholder = ch.kind === "room" ? `Mensagem em #${chName(ch, curChan(ch))}` : `Mensagem privada para ${ch.name}`;
+    if (ch && ch.kind === "room") { ch.cunread[ch.cur] = 0; ch.unread = Object.values(ch.cunread).reduce((a, b) => a + b, 0); }
+    renderLists(); renderTop(); renderView(); renderMembers(); renderChanbar();
     if (ch && window.innerWidth > 700) $("#input").focus();
     if (S.cur === "lobby" && Date.now() - S.roomsAt > 10000 && S.net) S.net.send({ op: "rooms" });
   }
@@ -411,14 +716,12 @@
     const c = calls.active();
     const burger = '<button class="mini burger" id="burger" title="Menu">☰</button>';
     if (S.cur === "settings") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Configurações</h2><small>${esc(S.id.nick)} · conta, segurança, perfil e avisos</small></div>`; bindTop(); return; }
-    if (S.cur === "admin") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Administração</h2><small>contas, convites, salas públicas e aviso para todos</small></div>`; bindTop(); return; }
+    if (S.cur === "admin") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Administração</h2><small>${tagPill(S.myTags)} o que a sua tag permite: ${(S.perms || []).map((p) => GPERM_NAMES[p]).join(", ").toLowerCase()}</small></div>`; bindTop(); return; }
     if (!ch) { $("#top").innerHTML = `${burger}<div class="grow"><h2>Salas públicas</h2><small>${S.online ? S.online + " pessoas online agora" : ""}</small></div>`; bindTop(); return; }
     if (ch.kind === "room") {
-      const inCall = (calls.roomCalls.get(ch.rid) || new Set()).size;
-      const mine = c && c.kind === "room" && c.target === ch.rid;
-      $("#top").innerHTML = `${burger}<div class="grow"><h2>${ch.pw ? "🔒 " : "# "}${esc(ch.name)}</h2><small>${ch.members.size} na sala${ch.pub || S.rooms.some((r) => low(r.name) === low(ch.name)) ? " · pública" : ch.pw ? " · com senha" : " · fora da lista"} · ${esc(HIST[(ch.settings || {}).history] || "sem histórico")}${ch.settings && ch.settings.owner ? " · dono: " + esc(ch.settings.owner) : ""}${ch.topic ? " · " + esc(ch.topic) : ""}</small></div>
-        ${calls.supported() ? `<button class="btn ${mine ? "danger" : ""}" id="callBtn">${mine ? "SAIR DA CALL" : inCall ? `ENTRAR NA CALL (${inCall})` : "CALL"}</button>` : ""}
-        <button class="mini" id="membersBtn" title="Quem está na sala">👥</button><button class="mini" id="roomMenu" title="Opções da sala">⋯</button>`;
+      const cc = curChan(ch);
+      $("#top").innerHTML = `${burger}<button class="mini chanbtn" id="chanBtn" title="Canais">☷</button><div class="grow"><h2>${cc.ro ? "📢 " : "# "}${esc(chName(ch, cc))}</h2><small>${esc(ch.name)}${ch.pub || S.rooms.some((r) => low(r.name) === low(ch.name)) ? " · pública" : ch.pw ? " · com senha" : " · fora da lista"} · ${esc(HIST[cc.history] || "sem histórico")}${cc.ro ? " · só leitura" : ""}${ch.topic ? " · " + esc(ch.topic) : ""}</small></div>
+        <button class="mini" id="membersBtn" title="Quem está na sala">👥</button><button class="mini" id="roomMenu" title="Configurações da sala">⚙</button>`;
     } else {
       const mine = c && c.kind === "dm" && low(c.target) === low(ch.name);
       const fp = ch.pk ? C.fingerprint(C.ub64(ch.pk)) : "";
@@ -439,7 +742,8 @@
       if (c) return toast("Saia da call atual antes", "err");
       try { if (ch.kind === "room") await calls.joinRoom(ch.rid); else await calls.startDm(ch.name); } catch (e) { toast(micError(e), "err"); }
     });
-    on("#roomMenu", () => roomOptions(ch));
+    on("#roomMenu", () => roomSettings(ch));
+    on("#chanBtn", () => { $("#chanbar").classList.add("open"); $("#scrim").hidden = false; });
     on("#dmMenu", () => modal(`<h2>${esc(ch.name)}</h2><p>Impressão digital da chave:</p><p class="fp">${esc(ch.pk ? C.fingerprint(C.ub64(ch.pk)) : "?")}</p>
       <p class="mute">Peça para a pessoa ler a dela (em Configurações) por outro meio. Se bater, ninguém está no meio.</p>
       <div class="row end"><button class="btn danger" id="delDm">Apagar conversa</button><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
@@ -482,12 +786,13 @@
   }
   function msgHtml(m) {
     if (m.sys) return `<div class="sys">${esc(m.t)}</div>`;
-    const color = AV.colorOf(m.n, m.p && m.p.c);
+    const room = S.chans.get(S.cur);
+    const color = room && room.kind === "room" ? nickColor(room, m.n, m.p) : AV.colorOf(m.n, m.p && m.p.c);
     const left = m.exp ? Math.max(0, Math.ceil((m.exp - Date.now()) / 1000)) : 0;
     const warn = m.trust === "bad" ? '<span class="warn" title="Essa mensagem foi assinada com uma chave diferente da registrada para esse nick">⚠ NICK FALSO</span>' : m.trust === "pending" ? '<span class="pend" title="Conferindo a chave">…</span>' : "";
     return `<div class="msg ${m.mine ? "mine" : ""} ${m.trust === "bad" ? "fake" : ""}" data-id="${esc(m.id)}">
       ${avatar(m.p && m.p.a, color, m.n)}
-      <div class="body"><div class="who"><b style="color:${esc(color)}" data-nick="${esc(m.n)}">${esc(m.n)}</b>${warn}<time title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${m.hist || m.stored ? fmtDay(m.at) + " " : ""}${fmtTime(m.at)}</time>
+      <div class="body"><div class="who"><b style="color:${esc(color)}" data-nick="${esc(m.n)}">${esc(m.n)}</b>${tagPill(tagsOf(m.n))}${warn}<time title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${m.hist || m.stored ? fmtDay(m.at) + " " : ""}${fmtTime(m.at)}</time>
       ${m.exp ? `<span class="ttl" data-exp="${m.exp}">⏳ ${left}s</span>` : ""}${m.late ? '<span class="pend" title="A hora da mensagem está muito diferente da atual">hora estranha</span>' : ""}${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}</div>
       <div class="text">${linkify(m.t)}</div></div></div>`;
   }
@@ -498,7 +803,8 @@
     if (S.cur === "settings") return renderSettings(v);
     if (!ch) return renderLobby(v);
     const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 80;
-    v.innerHTML = `<div class="log" id="log">${ch.msgs.length ? ch.msgs.map(msgHtml).join("") : `<div class="sys">${ch.kind === "room" ? `Você entrou em ${esc(ch.name)}. As mensagens são cifradas: o servidor guarda o histórico por 3 dias sem conseguir ler.` : `Conversa privada com ${esc(ch.name)}. Só vocês dois leem; se ${esc(ch.name)} estiver offline, a mensagem fica guardada (cifrada) até entrar.`}</div>`}</div>`;
+    const shown = ch.kind === "room" ? ch.msgs.filter((m) => (m.chan || "main") === ch.cur) : ch.msgs;
+    v.innerHTML = `<div class="log" id="log">${shown.length ? shown.map(msgHtml).join("") : `<div class="sys">${ch.kind === "room" ? `Início de #${esc(chName(ch, curChan(ch)))} em ${esc(ch.name)}. As mensagens são cifradas: o servidor guarda o histórico (se o canal tiver) sem conseguir ler.` : `Conversa privada com ${esc(ch.name)}. Só vocês dois leem; se ${esc(ch.name)} estiver offline, a mensagem fica guardada (cifrada) até entrar.`}</div>`}</div>`;
     bindLog(v);
     if (atBottom || true) v.scrollTop = v.scrollHeight;
   }
@@ -533,35 +839,43 @@
     el.hidden = !(ch && ch.kind === "room" && membersVisible());
     document.body.classList.toggle("with-members", !el.hidden);
     if (el.hidden) return;
-    const inCall = calls.roomCalls.get(ch.rid) || new Set();
-    const list = [...ch.members.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    el.innerHTML = `<div class="side-title">NA SALA (${list.length})</div>${list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}">${avatar(p.a, p.c, n)}<span class="grow" style="color:${esc(AV.colorOf(n, p.c))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${inCall.has(n) ? '<span class="live" title="na call">●</span>' : ""}</button>`).join("")}`;
+    const inVoice = new Set(Object.values(ch.voice || {}).flat());
+    const groups = new Map();
+    for (const [n, p] of [...ch.members.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const r = isOwner(ch, n) ? { id: "__dono", pos: 2000, n: "", color: "#ff2e40", dono: true } : topRole(ch, n) || { id: "__m", pos: -1 };
+      if (!groups.has(r.id)) groups.set(r.id, { r, list: [] });
+      groups.get(r.id).list.push([n, p]);
+    }
+    el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "NA SALA" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}">${avatar(p.a, p.c, n)}<span class="grow" style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
     el.querySelectorAll("[data-nick]").forEach((b) => b.onclick = () => personMenu(b.dataset.nick));
   }
   function personMenu(nick) {
     if (low(nick) === low(S.id.nick)) return settingsDialog();
     const room = S.chans.get(S.cur) && S.chans.get(S.cur).kind === "room" ? S.chans.get(S.cur) : null;
     const pk = S.keys[low(nick)];
-    modal(`<h2>${esc(nick)}</h2><p class="mute">Impressão digital: <span class="fp">${esc(pk ? C.fingerprint(C.ub64(pk)) : "conferindo...")}</span></p>
+    modal(`<h2>${esc(nick)} ${tagPill(tagsOf(nick))}</h2><p class="mute">Impressão digital: <span class="fp">${esc(pk ? C.fingerprint(C.ub64(pk)) : "conferindo...")}</span></p>
       <div class="row"><button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}<button class="btn ghost" data-close>Fechar</button></div>
-      ${room && room.manager && low((room.settings || {}).owner || "") !== low(nick) ? `<div class="side-title" style="padding-left:0">NA SALA ${esc(room.name.toUpperCase())}</div><div class="row"><button class="btn" id="pmKick">TIRAR DA SALA</button><button class="btn danger" id="pmBan">BANIR DA SALA</button></div>` : ""}`, (box, close) => {
+      ${room && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((p) => can(room, p)) ? `<div class="side-title" style="padding-left:0">NA SALA ${esc(room.name.toUpperCase())}</div><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">CARGOS</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmKick">TIRAR DA SALA</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">BANIR DA SALA</button>' : ""}</div>` : ""}`, (box, close) => {
+      const pr = $("#pmRoles", box); if (pr) pr.onclick = () => { close(); memberRolesDialog(room, nick); };
       if (!pk) whois(nick).then((w) => { const f = box.querySelector(".fp"); if (f && w.pk) f.textContent = C.fingerprint(C.ub64(w.pk)); });
       const kick = async (ban) => { const r = await ask({ op: "room_kick", room: room.rid, nick, ban }, "room_done"); close(); if (r.op === "error") toast(r.msg, "err"); };
-      if ($("#pmKick", box)) { $("#pmKick", box).onclick = () => kick(false); $("#pmBan", box).onclick = () => { if (confirm(`Banir ${nick} da sala ${room.name}? A pessoa não consegue entrar de novo até você desbanir.`)) kick(true); }; }
+      if ($("#pmKick", box)) $("#pmKick", box).onclick = () => kick(false);
+      if ($("#pmBan", box)) $("#pmBan", box).onclick = () => { if (confirm(`Banir ${nick} da sala ${room.name}? A pessoa não consegue entrar de novo até você desbanir.`)) kick(true); };
       $("#pmDm", box).onclick = async () => { close(); try { await openDm(nick); } catch (e) { toast(e.message, "err"); } };
       const c = $("#pmCall", box);
       if (c) c.onclick = async () => { close(); try { await openDm(nick); await calls.startDm(S.chans.get("d:" + low(nick)).name); } catch (e) { toast(e.message.includes("microfone") ? e.message : micError(e), "err"); } };
     });
   }
   function membersVisible() { return S.membersOpen == null ? window.innerWidth > 1100 : S.membersOpen; }
-  function closeDrawers() { $("#side").classList.remove("open"); $("#scrim").hidden = true; }
+  function closeDrawers() { $("#side").classList.remove("open"); $("#chanbar").classList.remove("open"); $("#scrim").hidden = true; }
 
   // ------------------------------------------------------------------ desenho: call
   function renderCallbar() {
     const c = calls.active(), bar = $("#callbar");
     bar.hidden = !c;
     if (!c) return;
-    const where = c.kind === "room" ? (byRid(c.target) || {}).name || "sala" : c.target;
+    const vr = c.kind === "room" ? byRid(c.target) : null;
+    const where = vr ? `${vr.name} · 🔊 ${chName(vr, st(vr).channels.find((x) => x.id === c.chan) || { id: c.chan, type: "voice" })}` : c.kind === "room" ? "sala" : c.target;
     const peers = [...c.peers.values()];
     const vol = (n) => Math.round(((calls.vols[n] == null ? 1 : calls.vols[n])) * 100);
     bar.innerHTML = `<div class="cb-head"><span class="live">●</span><b>CALL · ${esc(where)}</b><small>${c.ringing ? `chamando ${esc(c.ringing)}...` : peers.length ? `${peers.length + 1} na call` : "esperando alguém entrar"}</small>
@@ -608,20 +922,23 @@
 
   // ------------------------------------------------------------------ painel de administração
   async function renderAdmin(v) {
-    const tab = S.adminTab || "users";
-    v.innerHTML = `<div class="lobby"><div class="tabs-row">${[["users", "Contas"], ["invites", "Convites"], ["rooms", "Salas públicas"], ["motd", "Aviso para todos"]].map(([k, t]) => `<button class="btn ${k === tab ? "primary" : ""}" data-at="${k}">${t}</button>`).join("")}</div><div id="admBody"><p class="mute">carregando...</p></div></div>`;
+    const P = S.perms || [];
+    const tabsA = [["users", "Contas", P.includes("users") || P.includes("tags")], ["tags", "Tags", P.includes("tags")], ["invites", "Convites", P.includes("invites")], ["rooms", "Salas públicas", P.includes("moderate")], ["motd", "Aviso para todos", P.includes("motd")]].filter((x) => x[2]);
+    const tab = tabsA.some((x) => x[0] === S.adminTab) ? S.adminTab : (tabsA[0] || ["users"])[0];
+    v.innerHTML = `<div class="lobby"><div class="tabs-row">${tabsA.map(([k, t]) => `<button class="btn ${k === tab ? "primary" : ""}" data-at="${k}">${t}</button>`).join("")}</div><div id="admBody"><p class="mute">carregando...</p></div></div>`;
     v.querySelectorAll("[data-at]").forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; renderAdmin(v); });
     const body = $("#admBody", v);
     try {
+      if (tab === "tags") return renderAdminTags(body, v);
       if (tab === "users") {
         const r = await ask({ op: "adm_users" }, "adm_users");
+        const mine = myRank(), canUsers = P.includes("users"), canTags = P.includes("tags");
         body.innerHTML = `<table class="adm"><thead><tr><th>Nick</th><th>Convidado por</th><th>Conta desde</th><th>Último acesso</th><th></th></tr></thead><tbody>${r.list.map((u) => `<tr class="${u.disabled ? "off" : ""}">
-          <td><b>${esc(u.nick)}</b>${u.admin ? ' <span class="tag">ADMIN</span>' : ""}${u.online ? ' <span class="live">●</span>' : ""}${u.disabled ? ' <span class="tag bad">DESATIVADA</span>' : ""}${u.totp ? ' <span class="tag ok">2 ETAPAS</span>' : ""}<br><span class="mute small">${u.email ? esc(u.email) + (u.email_ok ? " ✓" : " (não confirmado)") : "sem e-mail"}</span></td><td>${esc(u.by || "")}</td><td>${u.created ? fmtDay(u.created * 1000) : ""}</td><td>${u.seen ? fmtDay(u.seen * 1000) + " " + fmtTime(u.seen * 1000) : "nunca"}</td>
-          <td class="acts">${u.fixed || low(u.nick) === low(S.id.nick) ? '<span class="mute small">holo-config.php</span>' : `<button class="btn sm" data-dis="${esc(u.nick)}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? "REATIVAR" : "DESATIVAR"}</button>
-          <button class="btn sm" data-adm="${esc(u.nick)}" data-v="${u.admin ? 0 : 1}">${u.admin ? "TIRAR ADMIN" : "TORNAR ADMIN"}</button><button class="btn sm danger" data-del="${esc(u.nick)}">APAGAR</button>`}${u.totp && low(u.nick) !== low(S.id.nick) ? `<button class="btn sm" data-r2="${esc(u.nick)}">DESLIGAR 2 ETAPAS</button>` : ""}</td></tr>`).join("")}</tbody></table>
+          <td><b>${esc(u.nick)}</b> ${(u.tags || []).map((id) => tagDef(id)).filter(Boolean).map((t) => `<span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span>`).join(" ")}${u.online ? ' <span class="live">●</span>' : ""}${u.disabled ? ' <span class="tag bad">DESATIVADA</span>' : ""}${u.totp ? ' <span class="tag ok">2 ETAPAS</span>' : ""}<br><span class="mute small">${u.email ? esc(u.email) + (u.email_ok ? " ✓" : " (não confirmado)") : "sem e-mail"}</span></td><td>${esc(u.by || "")}</td><td>${u.created ? fmtDay(u.created * 1000) : ""}</td><td>${u.seen ? fmtDay(u.seen * 1000) + " " + fmtTime(u.seen * 1000) : "nunca"}</td>
+          <td class="acts">${low(u.nick) === low(S.id.nick) ? '<span class="mute small">você</span>' : (u.rank || 0) >= mine ? '<span class="mute small">acima de você</span>' : `${canTags ? `<button class="btn sm" data-tg="${esc(u.nick)}">TAGS</button>` : ""}${canUsers ? `<button class="btn sm" data-dis="${esc(u.nick)}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? "REATIVAR" : "DESATIVAR"}</button><button class="btn sm danger" data-del="${esc(u.nick)}">APAGAR</button>${u.totp ? `<button class="btn sm" data-r2="${esc(u.nick)}">DESLIGAR 2 ETAPAS</button>` : ""}` : ""}`}</td></tr>`).join("")}</tbody></table>
           <p class="mute small">${r.list.length} contas. Desativar derruba a pessoa na hora e impede o login. Apagar libera o nick (a pessoa perde a conta). Ninguém, nem o administrador, consegue ler as mensagens.</p>`;
         body.querySelectorAll("[data-dis]").forEach((b) => b.onclick = async () => { const r2 = await ask({ op: "adm_set", nick: b.dataset.dis, disabled: b.dataset.v === "1" }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
-        body.querySelectorAll("[data-adm]").forEach((b) => b.onclick = async () => { const r2 = await ask({ op: "adm_set", nick: b.dataset.adm, admin: b.dataset.v === "1" }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
+        body.querySelectorAll("[data-tg]").forEach((b) => b.onclick = () => userTagsDialog(r.list.find((u) => u.nick === b.dataset.tg), () => renderAdmin(v)));
         body.querySelectorAll("[data-r2]").forEach((b) => b.onclick = async () => { if (!confirm(`Desligar as duas etapas de ${b.dataset.r2}? Use só se a pessoa perdeu o celular e os códigos reserva, e você confirmou que é ela.`)) return; const r2 = await ask({ op: "adm_set", nick: b.dataset.r2, reset_2fa: true }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
         body.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { if (!confirm(`Apagar a conta ${b.dataset.del}? A pessoa perde o nick e a conta. Não dá para desfazer.`)) return; const r2 = await ask({ op: "adm_delete", nick: b.dataset.del }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
       } else if (tab === "invites") {
@@ -650,12 +967,12 @@
     modal(`<h2>${create ? "Criar sala" : "Entrar em sala com senha"}</h2>
       <label class="field">Nome da sala<input id="rn" maxlength="40" placeholder="ex.: Ikebukuro"></label>
       ${create ? '<label class="field">Assunto (opcional)<input id="rt" maxlength="140" placeholder="do que se fala aqui"></label>' : ""}
-      <label class="field">Senha ${create ? "(opcional: com senha, a sala não aparece na lista)" : ""}<div class="row"><input id="rp" type="text" autocomplete="off" spellcheck="false" placeholder="${create ? "sem senha" : "senha da sala"}"><button class="btn" type="button" id="gen">GERAR</button></div></label>
-      ${create ? '<label class="check"><input type="checkbox" id="rpub" checked> Mostrar na lista de salas públicas</label>' : ""}
+      <label class="field">Senha ${create ? ((S.perms || []).includes("public_rooms") ? "(opcional: com senha, a sala não aparece na lista)" : "(obrigatória: só quem tem tag com permissão cria sala pública)") : ""}<div class="row"><input id="rp" type="text" autocomplete="off" spellcheck="false" placeholder="${create ? "sem senha" : "senha da sala"}"><button class="btn" type="button" id="gen">GERAR</button></div></label>
+      ${create && (S.perms || []).includes("public_rooms") ? '<label class="check"><input type="checkbox" id="rpub" checked> Mostrar na lista de salas públicas</label>' : ""}
       <label class="field">Histórico ${create ? "" : "(se a sala ainda não existir, você vira o dono)"}<select id="rh">
         <option value="off">Sem histórico: só vê quem está na sala na hora</option><option value="1d">Guardar 1 dia</option><option value="7d" selected>Guardar 7 dias</option>
         <option value="30d">Guardar 30 dias</option><option value="forever">Guardar sempre (as últimas 1000 mensagens)</option></select></label>
-      <p class="mute small">Quem cria a sala é o dono: escolhe o histórico, pode mudar depois, e pode tirar ou banir pessoas. O histórico fica no servidor cifrado: ele não lê.</p>
+      <p class="mute small">Quem cria a sala é o dono: cria canais de texto e de voz, cargos, escolhe o histórico e pode tirar ou banir pessoas. O histórico fica no servidor cifrado: ele não lê.</p>
       <p class="mute small">Todos que usarem o mesmo nome e a mesma senha se encontram. A senha nunca sai do seu aparelho: use o GERAR para uma senha forte.</p>
       <div class="err" id="re" hidden></div>
       <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${create ? "CRIAR" : "ENTRAR"}</button></div>`, (box, close) => {
@@ -664,7 +981,10 @@
       pw.oninput = sync;
       $("#gen", box).onclick = () => { pw.value = C.strongPassword(); sync(); };
       const go = async () => {
-        try { await joinRoom($("#rn", box).value, pw.value, pub ? pub.checked : false, create ? $("#rt", box).value.trim() : "", $("#rh", box).value); close(); }
+        try {
+          if (create && !pw.value && !(S.perms || []).includes("public_rooms")) throw new Error("Coloque uma senha: sala sem senha é pública, e só quem tem tag com permissão cria sala pública");
+          await joinRoom($("#rn", box).value, pw.value, pub ? pub.checked : false, create ? $("#rt", box).value.trim() : "", $("#rh", box).value); close();
+        }
         catch (e) { const er = $("#re", box); er.textContent = e.message; er.hidden = false; }
       };
       $("#go", box).onclick = go;

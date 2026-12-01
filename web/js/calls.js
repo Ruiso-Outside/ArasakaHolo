@@ -47,11 +47,12 @@
       this.sendDm(inc.nick, { call: "accept", cid: inc.cid });
     }
     decline(reason = "recusou") { const inc = this.incoming; if (!inc) return; this.incoming = null; this.sendDm(inc.nick, { call: "decline", cid: inc.cid, reason }); this.onChange(); }
-    async joinRoom(rid) {
+    // canal de voz de uma sala: quem já está no canal recebe o aviso do servidor e manda a oferta (app.js chama offerTo)
+    async joinRoom(rid, chan = "voz") {
       if (this.call) throw new Error("você já está numa call");
-      const cid = "room:" + rid;
-      await this.open({ cid, kind: "room", target: rid });
-      this.sendRoom(rid, { call: "here", cid });
+      const cid = "room:" + rid + ":" + chan;
+      await this.open({ cid, kind: "room", target: rid, chan });
+      if (this.onVoiceJoin) this.onVoiceJoin(rid, chan);
     }
     async open(c) {
       const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
@@ -64,7 +65,7 @@
     hangup(text) {
       const c = this.call; if (!c) return;
       clearTimeout(this.ringTimer);
-      if (c.kind === "room") this.sendRoom(c.target, { call: "leave", cid: c.cid });
+      if (c.kind === "room" && this.onVoiceLeave) this.onVoiceLeave(c.target, c.chan);
       for (const p of c.peers.values()) { if (c.kind === "dm") this.sendDm(p.nick, { call: "bye", cid: c.cid }); this.closePeer(p); }
       if (c.kind === "dm" && c.ringing) this.sendDm(c.ringing, { call: "bye", cid: c.cid });
       c.mic.getTracks().forEach((t) => t.stop());
