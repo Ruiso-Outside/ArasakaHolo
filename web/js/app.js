@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.1.0";
+  const VERSION = "2.1.1";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -390,13 +390,14 @@
     $("#dmList").innerHTML = dms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
     $("#navLobby").classList.toggle("active", S.cur === "lobby");
     $("#navAdmin").classList.toggle("active", S.cur === "admin");
+    $("#meCard").classList.toggle("active", S.cur === "settings");
     document.querySelectorAll("#side [data-cid]").forEach((b) => b.onclick = () => { select(b.dataset.cid); closeDrawers(); });
     setTitle();
   }
 
   // ------------------------------------------------------------------ desenho: topo, conversa, membros
   function select(cid) {
-    S.cur = S.chans.has(cid) ? cid : cid === "admin" && S.admin ? "admin" : "lobby";
+    S.cur = S.chans.has(cid) ? cid : cid === "admin" && S.admin ? "admin" : cid === "settings" ? "settings" : "lobby";
     const ch = S.chans.get(S.cur);
     if (ch) ch.unread = 0;
     $("#composer").hidden = !ch;
@@ -409,6 +410,7 @@
     const ch = S.chans.get(S.cur);
     const c = calls.active();
     const burger = '<button class="mini burger" id="burger" title="Menu">☰</button>';
+    if (S.cur === "settings") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Configurações</h2><small>${esc(S.id.nick)} · conta, segurança, perfil e avisos</small></div>`; bindTop(); return; }
     if (S.cur === "admin") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Administração</h2><small>contas, convites, salas públicas e aviso para todos</small></div>`; bindTop(); return; }
     if (!ch) { $("#top").innerHTML = `${burger}<div class="grow"><h2>Salas públicas</h2><small>${S.online ? S.online + " pessoas online agora" : ""}</small></div>`; bindTop(); return; }
     if (ch.kind === "room") {
@@ -493,6 +495,7 @@
     const v = $("#view");
     const ch = S.chans.get(S.cur);
     if (S.cur === "admin") return renderAdmin(v);
+    if (S.cur === "settings") return renderSettings(v);
     if (!ch) return renderLobby(v);
     const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 80;
     v.innerHTML = `<div class="log" id="log">${ch.msgs.length ? ch.msgs.map(msgHtml).join("") : `<div class="sys">${ch.kind === "room" ? `Você entrou em ${esc(ch.name)}. As mensagens são cifradas: o servidor guarda o histórico por 3 dias sem conseguir ler.` : `Conversa privada com ${esc(ch.name)}. Só vocês dois leem; se ${esc(ch.name)} estiver offline, a mensagem fica guardada (cifrada) até entrar.`}</div>`}</div>`;
@@ -778,63 +781,129 @@
       draw(box);
     }, { wide: true });
   }
-  function settingsDialog() {
+  // ------------------------------------------------------------------ configurações (página com abas)
+  function settingsDialog(tab) { if (tab) S.setTab = tab; select("settings"); closeDrawers(); }
+  const SET_TABS = [["conta", "Conta e segurança"], ["perfil", "Perfil"], ["convites", "Convites"], ["avisos", "Avisos e calls"], ["privacidade", "Privacidade"]];
+  async function renderSettings(v) {
+    const tab = S.setTab || "conta";
+    v.innerHTML = `<div class="settings"><nav class="set-tabs">${SET_TABS.map(([k, t]) => `<button class="${k === tab ? "on" : ""}" data-st="${k}">${t}</button>`).join("")}</nav><div class="set-body" id="setBody"></div></div>`;
+    v.querySelectorAll("[data-st]").forEach((b) => b.onclick = () => { S.setTab = b.dataset.st; renderSettings(v); });
+    const body = $("#setBody", v);
+    if (tab === "conta") return settingsAccount(body);
+    if (tab === "perfil") return settingsProfile(body);
+    if (tab === "convites") return settingsInvites(body);
+    if (tab === "avisos") return settingsAlerts(body);
+    return settingsPrivacy(body);
+  }
+  // Conta e segurança: e-mail (com o campo na tela), senha, duas etapas, backup da chave
+  async function settingsAccount(body) {
+    body.innerHTML = '<p class="mute">carregando...</p>';
+    let me;
+    try { me = S.me = await ask({ op: "me" }, "me"); } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    const status = me.email_ok ? '<span class="pill ok">confirmado</span>' : me.email ? '<span class="pill warn">não confirmado</span>' : '<span class="pill bad">sem e-mail</span>';
+    body.innerHTML = `
+      <section class="set-card"><h3>E-mail ${status}</h3>
+        <p class="mute">${me.email ? `Atual: <b>${esc(me.email_full || me.email)}</b>. ` : ""}É por ele que você recupera a conta em <b>Esqueci a senha</b>. ${me.email_ok ? "" : "Sem e-mail confirmado, quem esquece a senha perde a conta."}</p>
+        <div class="row"><input id="setMail" type="email" maxlength="120" autocomplete="email" placeholder="${me.email ? "novo e-mail" : "seu@email.com"}"><button class="btn primary" id="setMailGo">${me.email ? "TROCAR E-MAIL" : "CADASTRAR E-MAIL"}</button></div>
+        <div class="row" id="setCodeRow" ${me.email && !me.email_ok && me.email_pending ? "" : "hidden"}><input id="setCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="código de 6 dígitos que chegou no e-mail"><button class="btn primary" id="setCodeGo">CONFIRMAR</button>${me.email && !me.email_ok ? '<button class="btn ghost" id="setResend">REENVIAR CÓDIGO</button>' : ""}</div>
+        <div class="err" id="setMailErr" hidden></div></section>
+      <section class="set-card"><h3>Senha</h3>
+        <p class="mute">A senha nunca sai deste aparelho: ela protege a sua chave de conversa, guardada cifrada no servidor.</p>
+        <div class="grid3"><label class="field">Senha atual<input id="pw0" type="password" autocomplete="current-password"></label><label class="field">Nova senha<input id="pw1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="pw2" type="password" autocomplete="new-password"></label></div>
+        <div class="row"><button class="btn" id="pwGo">TROCAR SENHA</button></div><div class="err" id="pwErr" hidden></div></section>
+      <section class="set-card"><h3>Verificação em duas etapas ${me.totp ? '<span class="pill ok">ligada</span>' : '<span class="pill">desligada</span>'}</h3>
+        <p class="mute">${me.totp ? `Ao entrar (e ao recuperar a conta), o HOLO pede o código do app autenticador. Restam <b>${me.backup_left}</b> códigos reserva.` : "Com ela ligada, quem descobrir a sua senha ainda precisa do código do seu celular (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...)."}</p>
+        <div class="row"><button class="btn ${me.totp ? "danger" : "primary"}" id="tfGo">${me.totp ? "DESLIGAR DUAS ETAPAS" : "LIGAR DUAS ETAPAS"}</button>${me.totp ? '<span class="mute small">Para gerar novos códigos reserva, desligue e ligue de novo.</span>' : ""}</div></section>
+      <section class="set-card"><h3>Chave de conversa</h3>
+        <p class="mute">Impressão digital: <span class="fp">${esc(S.id.fp)}</span>. Mostre para quem quiser conferir que fala com você.</p>
+        <div class="row"><button class="btn" id="bkGo">BAIXAR BACKUP DA CHAVE</button><span class="mute small">Cópia extra, protegida por senha. Também abre no app antigo.</span></div></section>`;
+    const mailErr = (t) => { $("#setMailErr", body).textContent = t || ""; $("#setMailErr", body).hidden = !t; };
+    const sendCode = async (email) => {
+      const r = await ask({ op: "email_set", email }, "email_sent");
+      if (r.op === "error") return mailErr(r.msg);
+      mailErr(""); $("#setCodeRow", body).hidden = false; $("#setCode", body).focus();
+      toast("Código enviado para " + r.email + ". Veja também o spam.", "ok");
+    };
+    $("#setMailGo", body).onclick = async () => {
+      const e = $("#setMail", body).value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return mailErr("Digite um e-mail válido");
+      working($("#setMailGo", body), true, "ENVIANDO..."); try { await sendCode(e); } catch (x) { mailErr(x.message); } working($("#setMailGo", body), false);
+    };
+    $("#setMail", body).onkeydown = (e) => { if (e.key === "Enter") $("#setMailGo", body).click(); };
+    $("#setCodeGo", body).onclick = async () => {
+      const r = await ask({ op: "email_verify", code: $("#setCode", body).value.trim() }, "email_ok");
+      if (r.op === "error") return mailErr(r.msg);
+      toast("E-mail confirmado: " + r.email, "ok"); $("#banner").hidden = true; settingsAccount(body);
+    };
+    $("#setCode", body).onkeydown = (e) => { if (e.key === "Enter") $("#setCodeGo", body).click(); };
+    const rs = $("#setResend", body);
+    if (rs) rs.onclick = () => mailErr("Para reenviar, digite o e-mail de novo no campo acima e clique em " + (me.email ? "TROCAR E-MAIL" : "CADASTRAR E-MAIL") + ".");
+    $("#pwGo", body).onclick = async () => {
+      const er = (t) => { $("#pwErr", body).textContent = t || ""; $("#pwErr", body).hidden = !t; };
+      const p0 = $("#pw0", body).value, p1 = $("#pw1", body).value;
+      if (p1.length < 8) return er("A nova senha precisa de pelo menos 8 caracteres");
+      if (p1 !== $("#pw2", body).value) return er("As senhas não batem");
+      working($("#pwGo", body), true, "TROCANDO..."); await idle();
+      try {
+        const pre = await transport({ op: "prelogin", nick: S.id.nick });
+        const old = C.accountKeys(p0, pre.salt), salt = C.newSalt(), nk = C.accountKeys(p1, salt);
+        const r = await ask({ op: "set_password", old: old.auth, salt, auth: nk.auth, box: C.sealSeed(S.id.seed, nk.enc) }, "password_set");
+        if (r.op === "error") throw new Error(r.msg);
+        toast("Senha trocada", "ok"); ["#pw0", "#pw1", "#pw2"].forEach((i) => { $(i, body).value = ""; }); er("");
+      } catch (e) { er(e.message); }
+      working($("#pwGo", body), false);
+    };
+    $("#tfGo", body).onclick = () => totpDialog().catch((e) => toast(e.message, "err"));
+    $("#bkGo", body).onclick = () => exportDialog();
+  }
+  function settingsProfile(body) {
     let prof = { ...S.profile };
-    modal(`<h2>Configurações</h2>
-      <div class="set-grid">
-        <div><div class="side-title">PERFIL</div>
-          <div class="me-big">${avatar(prof.a, prof.c, S.id.nick)}<div><b style="color:${esc(prof.c)}">${esc(S.id.nick)}</b><small>${S.admin ? "ADMINISTRADOR · " : ""}chave ${esc(S.id.fp)}</small></div></div>
-          <div class="field">Avatar<div class="avatars" id="sAv"></div></div><div class="field">Cor<div class="colors" id="sCo"></div></div>
-          <button class="btn" id="sProf">SALVAR PERFIL</button>
-          <div class="side-title">CONTA</div>
-          <div class="row"><button class="btn" id="sInv">CONVITES</button><button class="btn" id="sPw">TROCAR SENHA</button><button class="btn" id="sExp">BACKUP DA CHAVE</button></div>
-          <div class="side-title">SEGURANÇA</div>
-          <div class="row"><span class="grow small" id="sMailInfo">E-mail: ...</span><button class="btn sm" id="sMail">E-MAIL</button></div>
-          <div class="row"><span class="grow small" id="s2faInfo">Duas etapas: ...</span><button class="btn sm" id="s2fa">DUAS ETAPAS</button></div>
-          <p class="mute small">A chave de conversa fica guardada no servidor, cifrada com a sua senha: entre com nick e senha em qualquer aparelho. O backup é uma cópia extra.</p></div>
-        <div><div class="side-title">AVISOS</div>
-          <label class="check"><input type="checkbox" id="sSound" ${S.settings.sound ? "checked" : ""}> Som de mensagem</label>
-          <label class="check"><input type="checkbox" id="sNotif" ${S.settings.notify ? "checked" : ""}> Notificação quando a janela estiver em segundo plano</label>
-          <div class="side-title">CALLS</div>
-          <label class="field">Quem pode me ligar<select id="sCalls"><option value="contacts">Quem está nas minhas salas ou já falou comigo no privado</option><option value="all">Qualquer pessoa</option><option value="none">Ninguém</option></select></label>
-          <label class="check"><input type="checkbox" id="sRelay" ${store.get("holo.relayOnly", false) ? "checked" : ""}> Esconder meu IP nas calls (só funciona se o servidor tiver TURN)</label>
-          ${MODULE ? `<div class="side-title">SERVIDOR</div><div class="row"><input id="sSrv" value="${esc(SERVER)}" spellcheck="false"><button class="btn" id="sSrvGo">TROCAR</button></div>` : ""}
-          <div class="side-title">PRIVACIDADE</div>
-          <div class="row"><button class="btn danger" id="sPanic" title="Ctrl+Shift+X">PÂNICO</button><button class="btn" id="sLogout">SAIR DA CONTA</button></div>
-          <p class="mute small">PÂNICO: sai da call e de todas as salas e apaga as conversas e salas salvas neste aparelho. HOLO ${VERSION}.</p></div>
-      </div><div class="row end"><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
-      const draw = () => {
-        $("#sAv", box).innerHTML = AV.list.map((n, i) => `<button type="button" class="avb ${i === prof.a ? "on" : ""}" data-a="${i}" title="${esc(n)}">${AV.svg(i, prof.c)}</button>`).join("");
-        $("#sCo", box).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === prof.c ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join("");
-        box.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { prof.a = +b.dataset.a; draw(); });
-        box.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { prof.c = b.dataset.c; draw(); });
-      };
-      draw();
-      $("#sCalls", box).value = S.settings.calls;
-      $("#sProf", box).onclick = async () => {
-        try { await ask({ op: "set_profile", a: prof.a, c: prof.c }, "profile_set"); S.profile = prof; store.set("holo.profile", prof); S.net.profile = prof; renderMe(); toast("Perfil salvo: vale em qualquer aparelho", "ok"); }
-        catch (e) { toast(e.message, "err"); }
-      };
-      $("#sInv", box).onclick = () => { close(); invitesDialog(); };
-      ask({ op: "me" }, "me").then((me) => {
-        S.me = me;
-        $("#sMailInfo", box).innerHTML = me.email ? `E-mail: <b>${esc(me.email)}</b> ${me.email_ok ? '<span class="txt-ok">confirmado</span>' : '<span class="txt-warn">não confirmado</span>'}` : '<span class="txt-warn">Sem e-mail: não dá para recuperar a conta</span>';
-        $("#s2faInfo", box).innerHTML = me.totp ? `Duas etapas: <span class="txt-ok">ligadas</span> · ${me.backup_left} códigos reserva` : "Duas etapas: desligadas";
-        $("#s2fa", box).textContent = me.totp ? "DESLIGAR DUAS ETAPAS" : "LIGAR DUAS ETAPAS";
-      }).catch(() => {});
-      $("#sMail", box).onclick = () => { close(); emailDialog(S.me && S.me.email); };
-      $("#s2fa", box).onclick = () => { close(); totpDialog().catch((e) => toast(e.message, "err")); };
-      $("#sPw", box).onclick = () => { close(); passwordDialog(); };
-      $("#sExp", box).onclick = () => { close(); exportDialog(); };
-      $("#sSound", box).onchange = (e) => { S.settings.sound = e.target.checked; saveSettings(); };
-      $("#sNotif", box).onchange = async (e) => { if (e.target.checked && window.Notification && Notification.permission !== "granted") { const p = await Notification.requestPermission(); if (p !== "granted") { e.target.checked = false; return toast("O navegador não permitiu notificações", "err"); } } S.settings.notify = e.target.checked; saveSettings(); };
-      $("#sCalls", box).onchange = (e) => { S.settings.calls = e.target.value; saveSettings(); };
-      $("#sRelay", box).onchange = (e) => store.set("holo.relayOnly", e.target.checked);
-      $("#sPanic", box).onclick = () => { close(); panic(); };
-      $("#sLogout", box).onclick = () => { close(); logout(); };
-      const sg = $("#sSrvGo", box);
-      if (sg) sg.onclick = () => { let u = $("#sSrv", box).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); for (const k of ["holo.id", "holo.rooms", "holo.dms", "holo.dmlog"]) store.del(k); location.reload(); };
-    }, { wide: true });
+    body.innerHTML = `<section class="set-card"><h3>Perfil</h3>
+      <div class="me-big" id="pfPrev"></div>
+      <div class="field">Avatar<div class="avatars" id="sAv"></div></div><div class="field">Cor do nick<div class="colors" id="sCo"></div></div>
+      <div class="row"><button class="btn primary" id="sProf">SALVAR PERFIL</button><span class="mute small">Vale em qualquer aparelho em que você entrar.</span></div></section>`;
+    const draw = () => {
+      $("#pfPrev", body).innerHTML = `${avatar(prof.a, prof.c, S.id.nick)}<div><b style="color:${esc(prof.c)}">${esc(S.id.nick)}</b><small>${S.admin ? "ADMINISTRADOR" : "conta"}</small></div>`;
+      $("#sAv", body).innerHTML = AV.list.map((n, i) => `<button type="button" class="avb ${i === prof.a ? "on" : ""}" data-a="${i}" title="${esc(n)}">${AV.svg(i, prof.c)}</button>`).join("");
+      $("#sCo", body).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === prof.c ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join("");
+      body.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { prof.a = +b.dataset.a; draw(); });
+      body.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { prof.c = b.dataset.c; draw(); });
+    };
+    draw();
+    $("#sProf", body).onclick = async () => {
+      try { await ask({ op: "set_profile", a: prof.a, c: prof.c }, "profile_set"); S.profile = prof; store.set("holo.profile", prof); S.net.profile = prof; renderMe(); toast("Perfil salvo", "ok"); }
+      catch (e) { toast(e.message, "err"); }
+    };
+  }
+  function settingsInvites(body) {
+    body.innerHTML = `<section class="set-card"><h3>Convites</h3><p class="mute">Só entra quem recebe um convite de quem já tem conta. Cada convite vale para uma pessoa, por 7 dias.${S.admin ? "" : " Até 5 abertos ao mesmo tempo."}</p>
+      <div class="row"><button class="btn primary" id="ivOpen">GERAR E VER CONVITES</button></div></section>`;
+    $("#ivOpen", body).onclick = () => invitesDialog();
+  }
+  function settingsAlerts(body) {
+    body.innerHTML = `<section class="set-card"><h3>Avisos</h3>
+        <label class="check"><input type="checkbox" id="sSound" ${S.settings.sound ? "checked" : ""}> Som de mensagem</label>
+        <label class="check"><input type="checkbox" id="sNotif" ${S.settings.notify ? "checked" : ""}> Notificação quando a janela estiver em segundo plano</label></section>
+      <section class="set-card"><h3>Calls</h3>
+        <label class="field">Quem pode me ligar<select id="sCalls"><option value="contacts">Quem está nas minhas salas ou já falou comigo no privado</option><option value="all">Qualquer pessoa</option><option value="none">Ninguém</option></select></label>
+        <label class="check"><input type="checkbox" id="sRelay" ${store.get("holo.relayOnly", false) ? "checked" : ""}> Esconder meu IP nas calls (só funciona se o servidor tiver TURN)</label></section>
+      ${MODULE ? `<section class="set-card"><h3>Servidor</h3><div class="row"><input id="sSrv" value="${esc(SERVER)}" spellcheck="false"><button class="btn" id="sSrvGo">TROCAR</button></div></section>` : ""}`;
+    $("#sCalls", body).value = S.settings.calls;
+    $("#sSound", body).onchange = (e) => { S.settings.sound = e.target.checked; saveSettings(); };
+    $("#sNotif", body).onchange = async (e) => { if (e.target.checked && window.Notification && Notification.permission !== "granted") { const p = await Notification.requestPermission(); if (p !== "granted") { e.target.checked = false; return toast("O navegador não permitiu notificações", "err"); } } S.settings.notify = e.target.checked; saveSettings(); };
+    $("#sCalls", body).onchange = (e) => { S.settings.calls = e.target.value; saveSettings(); };
+    $("#sRelay", body).onchange = (e) => store.set("holo.relayOnly", e.target.checked);
+    const sg = $("#sSrvGo", body);
+    if (sg) sg.onclick = () => { let u = $("#sSrv", body).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); for (const k of ["holo.id", "holo.rooms", "holo.dms", "holo.dmlog"]) store.del(k); location.reload(); };
+  }
+  function settingsPrivacy(body) {
+    body.innerHTML = `<section class="set-card"><h3>Sair da conta</h3><p class="mute">Apaga a chave, as salas salvas e as conversas deste aparelho. Para voltar, entre com nick e senha.</p>
+        <div class="row"><button class="btn" id="sLogout">SAIR DA CONTA</button></div></section>
+      <section class="set-card"><h3>Pânico</h3><p class="mute">Sai da call e de todas as salas e apaga as conversas e salas salvas neste aparelho, sem sair da conta. Atalho: <code>Ctrl+Shift+X</code>.</p>
+        <div class="row"><button class="btn danger" id="sPanic">PÂNICO</button></div></section>
+      <p class="mute small">ARASAKA HOLO ${VERSION}</p>`;
+    $("#sLogout", body).onclick = () => logout();
+    $("#sPanic", body).onclick = () => panic();
   }
   async function logout() {
     if (S.net) await S.net.stop();
@@ -922,7 +991,7 @@
       if (!me.email || !me.email_ok) {
         showBanner(`<span>${me.email ? `Confirme o seu e-mail (<b>${esc(me.email)}</b>) com o código que enviamos.` : "Cadastre um <b>e-mail</b> para recuperar a conta se esquecer a senha."}</span>` +
           `${me.email && me.email_pending ? '<input id="bnCode" inputmode="numeric" maxlength="6" placeholder="código" style="width:110px"><button class="btn sm primary" id="bnOk">CONFIRMAR</button>' : ""}<button class="btn sm" id="bnMail">${me.email ? "TROCAR / REENVIAR" : "CADASTRAR E-MAIL"}</button>`);
-        $("#bnMail").onclick = () => emailDialog(me.email);
+        $("#bnMail").onclick = () => settingsDialog("conta");
         const ok = $("#bnOk");
         if (ok) ok.onclick = async () => { const r = await ask({ op: "email_verify", code: $("#bnCode").value.trim() }, "email_ok"); if (r.op === "error") return toast(r.msg, "err"); $("#banner").hidden = true; toast("E-mail confirmado", "ok"); };
       } else if (me.totp && me.backup_left <= 2) showBanner(`<span>Restam só <b>${me.backup_left}</b> códigos reserva das duas etapas: gere novos em Configurações (desligue e ligue de novo).</span>`);
@@ -1130,7 +1199,7 @@
     $("#navAdmin").onclick = () => { select("admin"); closeDrawers(); };
     $("#newRoomBtn").onclick = () => roomDialog(true);
     $("#newDmBtn").onclick = dmDialog;
-    $("#meCard").onclick = settingsDialog;
+    $("#meCard").onclick = () => settingsDialog("conta");
     $("#scrim").onclick = closeDrawers;
     document.addEventListener("keydown", (e) => {
       if (!S.net) return;
