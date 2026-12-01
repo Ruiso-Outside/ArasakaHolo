@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.2.0";
+  const VERSION = "2.3.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -849,22 +849,64 @@
     el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "NA SALA" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}">${avatar(p.a, p.c, n)}<span class="grow" style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
     el.querySelectorAll("[data-nick]").forEach((b) => b.onclick = () => personMenu(b.dataset.nick));
   }
+  const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const since = (t) => { if (!t) return ""; const d = new Date(t * 1000); return `${MONTHS[d.getMonth()]} de ${d.getFullYear()}`; };
+  const tagChips = (ids) => (ids || []).map(tagDef).filter(Boolean).map((t) => `<span class="gtag big" style="--c:${esc(t.color)}" title="${esc((t.perms || []).map((p) => GPERM_NAMES[p]).filter(Boolean).join(" · ") || "sem permissões extras")}">${esc(t.name)}</span>`).join("");
+  // perfil de qualquer conta: avatar, status, tags, bio, cargos na sala atual e ações
   function personMenu(nick) {
-    if (low(nick) === low(S.id.nick)) return settingsDialog();
+    const self = low(nick) === low(S.id.nick);
     const room = S.chans.get(S.cur) && S.chans.get(S.cur).kind === "room" ? S.chans.get(S.cur) : null;
     const pk = S.keys[low(nick)];
-    modal(`<h2>${esc(nick)} ${tagPill(tagsOf(nick))}</h2><p class="mute">Impressão digital: <span class="fp">${esc(pk ? C.fingerprint(C.ub64(pk)) : "conferindo...")}</span></p>
-      <div class="row"><button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}<button class="btn ghost" data-close>Fechar</button></div>
-      ${room && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((p) => can(room, p)) ? `<div class="side-title" style="padding-left:0">NA SALA ${esc(room.name.toUpperCase())}</div><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">CARGOS</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmKick">TIRAR DA SALA</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">BANIR DA SALA</button>' : ""}</div>` : ""}`, (box, close) => {
+    const inRoom = room && room.members.has(nick);
+    const known = (room && room.members.get(nick)) || {};
+    const head = (p) => {
+      const color = AV.colorOf(p.nick || nick, p.c);
+      return `<div class="prof-banner" style="--c:${esc(color)}"></div>
+        <div class="prof-head">${avatar(p.a | 0, p.c || "", p.nick || nick)}<div class="grow"><h2 style="color:${esc(color)}">${esc(p.nick || nick)}${p.online ? '<span class="on-dot" title="online agora"></span>' : ""}</h2>
+          <div class="prof-status">${p.status ? esc(p.status) : p.online ? "online" : '<span class="mute">offline</span>'}</div></div></div>`;
+    };
+    const roomHtml = () => {
+      if (!inRoom) return "";
+      const roles = memberRoles(room, nick).map((id) => (st(room).roles || []).find((r) => r.id === id)).filter(Boolean).sort((x, y) => y.pos - x.pos);
+      const tags = isOwner(room, nick) ? '<span class="rolepill" style="--c:#ff2e40">Dono da sala</span>' : "";
+      return `<div class="prof-sec"><h4>NA SALA ${esc(room.name.toUpperCase())}</h4><div>${tags}${roles.map((r) => `<span class="rolepill" style="--c:${esc(r.color || "#888")}">${esc(roleName(room, r))}</span>`).join("") || (tags ? "" : '<span class="mute small">sem cargo</span>')}</div></div>`;
+    };
+    const body = (p) => `${head(p)}
+      <div class="prof-body">
+        ${p.disabled ? '<p class="err">Esta conta está desativada.</p>' : ""}
+        ${(p.t || []).length ? `<div class="prof-sec"><h4>TAGS</h4><div class="prof-tags">${tagChips(p.t)}</div></div>` : ""}
+        <div class="prof-sec"><h4>SOBRE</h4>${p.bio ? `<p class="prof-bio">${linkify(p.bio)}</p>` : `<p class="mute small">${self ? "Você ainda não escreveu nada sobre você." : "Nada escrito ainda."}</p>`}</div>
+        ${roomHtml()}
+        <div class="prof-sec prof-facts">
+          ${p.created ? `<div><span class="mute">Membro desde</span><b>${since(p.created)}</b></div>` : ""}
+          ${p.by ? `<div><span class="mute">Convidado por</span>${C.validNick(p.by) ? `<button class="link inline" data-by="${esc(p.by)}">${esc(p.by)}</button>` : `<b>${esc(p.by)}</b>`}</div>` : ""}
+          <div><span class="mute">Impressão digital</span><b class="fp">${esc(pk ? C.fingerprint(C.ub64(pk)) : self ? C.fingerprint(S.id.pk) : "conferindo...")}</b></div>
+        </div>
+        <div class="row">${self ? '<button class="btn primary" id="pmEdit">EDITAR PERFIL</button>' : `<button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}`}<button class="btn ghost" data-close>Fechar</button></div>
+        ${!self && room && inRoom && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((x) => can(room, x)) ? `<div class="prof-sec"><h4>MODERAR NA SALA</h4><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">CARGOS</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmKick">TIRAR DA SALA</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">BANIR DA SALA</button>' : ""}</div></div>` : ""}
+      </div>`;
+    const bind = (box, close) => {
+      const ed = $("#pmEdit", box); if (ed) ed.onclick = () => { close(); settingsDialog("perfil"); };
+      box.querySelectorAll("[data-by]").forEach((x) => x.onclick = () => { close(); personMenu(x.dataset.by); });
       const pr = $("#pmRoles", box); if (pr) pr.onclick = () => { close(); memberRolesDialog(room, nick); };
-      if (!pk) whois(nick).then((w) => { const f = box.querySelector(".fp"); if (f && w.pk) f.textContent = C.fingerprint(C.ub64(w.pk)); });
       const kick = async (ban) => { const r = await ask({ op: "room_kick", room: room.rid, nick, ban }, "room_done"); close(); if (r.op === "error") toast(r.msg, "err"); };
       if ($("#pmKick", box)) $("#pmKick", box).onclick = () => kick(false);
       if ($("#pmBan", box)) $("#pmBan", box).onclick = () => { if (confirm(`Banir ${nick} da sala ${room.name}? A pessoa não consegue entrar de novo até você desbanir.`)) kick(true); };
-      $("#pmDm", box).onclick = async () => { close(); try { await openDm(nick); } catch (e) { toast(e.message, "err"); } };
+      const dm = $("#pmDm", box); if (dm) dm.onclick = async () => { close(); try { await openDm(nick); } catch (e) { toast(e.message, "err"); } };
       const c = $("#pmCall", box);
       if (c) c.onclick = async () => { close(); try { await openDm(nick); await calls.startDm(S.chans.get("d:" + low(nick)).name); } catch (e) { toast(e.message.includes("microfone") ? e.message : micError(e), "err"); } };
-    });
+    };
+    // abre na hora com o que já se sabe e completa quando o servidor responde
+    const first = { nick, a: known.a, c: known.c, t: tagsOf(nick), online: inRoom || self };
+    let closeFn = modal(`<div class="prof">${body(first)}</div>`, bind, { wide: false });
+    ask({ op: "user_profile", nick }, "user_profile").then((p) => {
+      const box = $("#modalBox"), cur = box && box.querySelector(".prof");
+      if (!cur || $("#modal").hidden) return;
+      if (p.op === "error") { cur.insertAdjacentHTML("afterbegin", `<p class="err">${esc(p.msg)}</p>`); return; }
+      S.userTags[low(p.nick)] = p.t;
+      closeFn = modal(`<div class="prof">${body(p)}</div>`, bind);
+      if (!pk && !self) whois(nick).then((w) => { const fp = $("#modalBox .fp"); if (fp && w.pk) fp.textContent = C.fingerprint(C.ub64(w.pk)); });
+    }).catch(() => {});
   }
   function membersVisible() { return S.membersOpen == null ? window.innerWidth > 1100 : S.membersOpen; }
   function closeDrawers() { $("#side").classList.remove("open"); $("#chanbar").classList.remove("open"); $("#scrim").hidden = true; }
@@ -1176,22 +1218,30 @@
     $("#tfGo", body).onclick = () => totpDialog().catch((e) => toast(e.message, "err"));
     $("#bkGo", body).onclick = () => exportDialog();
   }
-  function settingsProfile(body) {
+  async function settingsProfile(body) {
     let prof = { ...S.profile };
-    body.innerHTML = `<section class="set-card"><h3>Perfil</h3>
+    const me = await ask({ op: "me" }, "me").catch(() => S.me || {});
+    body.innerHTML = `<section class="set-card"><h3>Perfil <button class="btn sm" id="pfView">VER COMO OS OUTROS VEEM</button></h3>
       <div class="me-big" id="pfPrev"></div>
+      <label class="field">Status <small class="mute">(frase curta que aparece embaixo do nome)</small><input id="pfStatus" maxlength="60" placeholder="ex.: jogando, estudando, ausente..."></label>
+      <label class="field">Sobre você <small class="mute" id="pfBioN"></small><textarea id="pfBio" maxlength="300" rows="4" placeholder="Conte um pouco sobre você. Aparece no seu perfil para quem clicar no seu nome."></textarea></label>
       <div class="field">Avatar<div class="avatars" id="sAv"></div></div><div class="field">Cor do nick<div class="colors" id="sCo"></div></div>
       <div class="row"><button class="btn primary" id="sProf">SALVAR PERFIL</button><span class="mute small">Vale em qualquer aparelho em que você entrar.</span></div></section>`;
     const draw = () => {
-      $("#pfPrev", body).innerHTML = `${avatar(prof.a, prof.c, S.id.nick)}<div><b style="color:${esc(prof.c)}">${esc(S.id.nick)}</b><small>${S.admin ? "ADMINISTRADOR" : "conta"}</small></div>`;
+      $("#pfPrev", body).innerHTML = `${avatar(prof.a, prof.c, S.id.nick)}<div><b style="color:${esc(prof.c)}">${esc(S.id.nick)}</b><small>${tagChips(S.myTags) || "conta"}</small></div>`;
       $("#sAv", body).innerHTML = AV.list.map((n, i) => `<button type="button" class="avb ${i === prof.a ? "on" : ""}" data-a="${i}" title="${esc(n)}">${AV.svg(i, prof.c)}</button>`).join("");
       $("#sCo", body).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === prof.c ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join("");
       body.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => { prof.a = +b.dataset.a; draw(); });
       body.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { prof.c = b.dataset.c; draw(); });
     };
     draw();
+    const bio = $("#pfBio", body), stt = $("#pfStatus", body);
+    bio.value = me.bio || ""; stt.value = me.status || "";
+    const count = () => { $("#pfBioN", body).textContent = `(${bio.value.length}/300)`; };
+    bio.oninput = count; count();
+    $("#pfView", body).onclick = () => personMenu(S.id.nick);
     $("#sProf", body).onclick = async () => {
-      try { await ask({ op: "set_profile", a: prof.a, c: prof.c }, "profile_set"); S.profile = prof; store.set("holo.profile", prof); S.net.profile = prof; renderMe(); toast("Perfil salvo", "ok"); }
+      try { const r = await ask({ op: "set_profile", a: prof.a, c: prof.c, bio: bio.value, status: stt.value }, "profile_set"); if (r.op === "error") throw new Error(r.msg); S.profile = prof; store.set("holo.profile", prof); S.net.profile = prof; renderMe(); toast("Perfil salvo", "ok"); }
       catch (e) { toast(e.message, "err"); }
     };
   }

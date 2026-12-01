@@ -276,3 +276,23 @@ body.with-chanbar.with-members .app { grid-template-columns: 260px 230px 1fr 230
   .chanbtn { display: inline-grid; }
   .rolechecks { grid-template-columns: 1fr; }
 }
+
+/* 2.3: perfil */
+.prof { margin: -22px -22px 0; }
+.prof-banner { height: 84px; background: linear-gradient(135deg, var(--c, var(--red)) 0%, color-mix(in srgb, var(--c, var(--red)) 25%, #000) 100%); opacity: .85; }
+.prof-head { display: flex; align-items: flex-end; gap: 14px; padding: 0 22px; margin-top: -38px; }
+.prof-head .av { width: 82px; height: 82px; border: 4px solid var(--s1); border-radius: 50%; background: var(--s1); flex: none; }
+.prof-head h2 { margin: 0 0 2px !important; font-size: 22px; display: flex; align-items: center; gap: 8px; word-break: break-all; }
+.prof-status { color: var(--fg2); font-size: 13.5px; min-height: 18px; }
+.on-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); flex: none; }
+.prof-body { padding: 8px 22px 0; }
+.prof-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.prof-sec h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .2em; color: var(--mute); font-weight: 600; }
+.prof-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.gtag.big { margin: 0; font-size: 11.5px; line-height: 20px; padding: 0 9px; cursor: help; }
+.prof-bio { margin: 0; white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
+.prof-facts { display: grid; gap: 6px; font-size: 13px; }
+.prof-facts > div { display: flex; justify-content: space-between; gap: 12px; }
+.prof-facts .fp { font: 12px var(--mono); }
+.prof .row { margin-top: 16px; }
+.me-big small .gtag { margin-left: 0; }
