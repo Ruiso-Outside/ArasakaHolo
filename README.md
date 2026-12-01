@@ -22,6 +22,14 @@ Funciona em dois lugares, com a mesma tela:
   - **A senha nunca sai do aparelho.** Dela saem duas chaves (Argon2id): uma prova ao servidor que é você (ele guarda só um hash dela), e a outra abre a sua chave de conversa (Ed25519), que fica no servidor **cifrada**.
   - Por isso você entra de qualquer aparelho, e o servidor continua sem ler nada. Se esquecer a senha, ninguém recupera, nem o administrador.
   - "Lembrar neste aparelho" guarda a chave no navegador (ou no módulo) para entrar direto.
+- **E-mail:** pedido no cadastro e confirmado com um código.
+  - Em **"Esqueci a senha"**, chega um código no e-mail e você cria uma senha nova.
+  - Como a senha protegia a chave de conversa, a conta ganha uma **chave nova**. O nick, as salas e os contatos continuam, mas as mensagens privadas antigas guardadas cifradas deixam de abrir.
+  - Os contatos veem o aviso de que você recuperou a conta.
+- **Verificação em duas etapas:** em Configurações › Segurança.
+  - Leia o QR code com um app autenticador (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...).
+  - Daí em diante, o login pede o código de 6 dígitos. A recuperação por e-mail também pede.
+  - Você ganha 10 códigos reserva, para quando perder o celular.
 - **Administradores:** os nicks definidos na configuração do servidor, mais quem eles promoverem. O item **Administração** da barra lateral tem:
   - **Contas:** quem convidou quem, último acesso, desativar (a pessoa cai na hora), tornar administrador e apagar a conta (libera o nick).
   - **Convites:** todos os convites, com cancelar.
@@ -58,7 +66,7 @@ Funciona em dois lugares, com a mesma tela:
 |---|---|
 | **Mensagens** | Cifradas no seu aparelho antes de sair (libsodium). Nas salas, a chave vem do nome e da senha: o servidor recebe só um hash como id da sala. Nas privadas, só o destinatário abre |
 | **Histórico** | Nas salas com histórico, o servidor guarda as mensagens pelo tempo que o dono escolheu. Também guarda as privadas de quem está offline por até 7 dias. Tudo **cifrado**: ele não consegue ler |
-| **Senha** | Não sai do aparelho. Tentativas de senha e de convite têm limite (10 por nick e 40 por endereço a cada 15 min), e perguntar o "sal" de um nick não revela se ele tem conta |
+| **Senha** | Não sai do aparelho. Com as duas etapas ligadas, também é preciso o código do app. Tentativas de senha e de convite têm limite (10 por nick e 40 por endereço a cada 15 min), e perguntar o "sal" de um nick não revela se ele tem conta |
 | **Quem mandou** | Toda mensagem é assinada. O HOLO confere se a chave que assinou é a registrada para aquele nick. Se não for, a mensagem aparece como **NICK FALSO** |
 | **Calls e tela** | Vão direto entre os participantes (WebRTC, DTLS-SRTP). O combinado da conexão viaja dentro das mensagens cifradas, então o servidor não entra no meio |
 | **Sem rastreio** | Sem conta, sem e-mail, sem telemetria e sem prévias automáticas de links. O servidor não grava IP |

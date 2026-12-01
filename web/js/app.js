@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.0.0";
+  const VERSION = "2.1.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -130,7 +130,7 @@
   // ------------------------------------------------------------------ chaves: o nick de cada mensagem confere com a chave registrada
   function trust(nick, pk) {
     const k = S.keys[low(nick)];
-    if (k) return k === pk ? "ok" : "bad";
+    if (k) { if (k === pk) return "ok"; keyChanged(nick, pk); return "pending"; }
     if (!S.pendingWhois.has(low(nick))) { S.pendingWhois.set(low(nick), []); S.net && S.net.send({ op: "whois", nick }); }
     return "pending";
   }
@@ -144,6 +144,23 @@
     let changed = false;
     for (const ch of S.chans.values()) for (const m of ch.msgs) if (m.trust === "pending" && low(m.n) === n) { m.trust = S.keys[n] === m.k ? "ok" : "bad"; changed = true; }
     if (changed) renderView();
+  }
+  // a chave de alguém mudou: só aceita se o servidor confirma que a conta foi recuperada (e avisa nas conversas)
+  const rechecked = new Map();
+  async function keyChanged(nick, pk) {
+    const n = low(nick);
+    if (Date.now() - (rechecked.get(n) || 0) < 5000) return S.keys[n] === pk;
+    rechecked.set(n, Date.now());
+    const w = await whois(nick);
+    if (!w.pk || w.pk !== pk || !w.changed) return false;
+    S.keys[n] = pk; savePins();
+    for (const ch of S.chans.values()) {
+      if ((ch.kind === "dm" && low(ch.name) === n) || (ch.kind === "room" && ch.members.has(w.nick))) sys(ch, `${w.nick} recuperou a conta pelo e-mail: a chave mudou (impressão digital nova ${C.fingerprint(C.ub64(pk))}).`);
+      if (ch.kind === "dm" && low(ch.name) === n) ch.pk = pk;
+      for (const m of ch.msgs) if (low(m.n || "") === n && m.k === pk) m.trust = "ok";
+    }
+    renderView();
+    return true;
   }
   function whois(nick) {
     return new Promise((resolve) => {
@@ -162,6 +179,7 @@
       case "welcome":
         S.online = ev.online; S.ice = ev.ice || []; S.myNick = ev.nick; S.admin = !!ev.admin;
         $("#navAdmin").hidden = !S.admin;
+        setTimeout(checkAccount, 500);
         if (ev.motd && ev.motd !== store.get("holo.motdSeen", "")) showBanner(`<span>📢 ${esc(ev.motd)}</span>`, "info"), store.set("holo.motdSeen", ev.motd);
         if (ev.nick !== S.id.nick) { S.id.nick = ev.nick; store.set("holo.id", { nick: ev.nick, seed: C.b64(S.id.seed) }); }
         S.net.send({ op: "rooms" });
@@ -237,10 +255,11 @@
   }
   function handleDm(ev) {
     const b = C.openDm(S.id, ev.from_pk, ev.blob);
-    if (!b || low(b.n) !== low(ev.from) || !S.replay.fresh(b)) return;
+    if (!b || low(b.n) !== low(ev.from)) return;
     const pin = S.keys[low(ev.from)];
-    if (pin && pin !== ev.from_pk) { toast(`A chave de ${ev.from} mudou: mensagem ignorada. Confira a impressão digital por outro meio.`, "err"); return; }
+    if (pin && pin !== ev.from_pk) { keyChanged(ev.from, ev.from_pk).then((okk) => { if (okk) handleDm(ev); else toast(`A chave de ${ev.from} mudou sem recuperação registrada: mensagem ignorada.`, "err"); }); return; }
     if (!pin) { S.keys[low(ev.from)] = ev.from_pk; savePins(); }
+    if (!S.replay.fresh(b)) return;   // depois da chave: a mensagem que esperou a confirmação da chave nova não conta como repetida
     if (b.d) { if (b.d.call) calls.onSignal(ev.from, b.d, null); return; }
     const ch = dmChannel(ev.from, ev.from_pk);
     addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, at: ev.stored ? b.ts * 1000 : Date.now(), trust: "ok", stored: !!ev.stored, late: !ev.stored && !C.Replay.onTime(b) });
@@ -594,12 +613,13 @@
       if (tab === "users") {
         const r = await ask({ op: "adm_users" }, "adm_users");
         body.innerHTML = `<table class="adm"><thead><tr><th>Nick</th><th>Convidado por</th><th>Conta desde</th><th>Último acesso</th><th></th></tr></thead><tbody>${r.list.map((u) => `<tr class="${u.disabled ? "off" : ""}">
-          <td><b>${esc(u.nick)}</b>${u.admin ? ' <span class="tag">ADMIN</span>' : ""}${u.online ? ' <span class="live">●</span>' : ""}${u.disabled ? ' <span class="tag bad">DESATIVADA</span>' : ""}</td><td>${esc(u.by || "")}</td><td>${u.created ? fmtDay(u.created * 1000) : ""}</td><td>${u.seen ? fmtDay(u.seen * 1000) + " " + fmtTime(u.seen * 1000) : "nunca"}</td>
+          <td><b>${esc(u.nick)}</b>${u.admin ? ' <span class="tag">ADMIN</span>' : ""}${u.online ? ' <span class="live">●</span>' : ""}${u.disabled ? ' <span class="tag bad">DESATIVADA</span>' : ""}${u.totp ? ' <span class="tag ok">2 ETAPAS</span>' : ""}<br><span class="mute small">${u.email ? esc(u.email) + (u.email_ok ? " ✓" : " (não confirmado)") : "sem e-mail"}</span></td><td>${esc(u.by || "")}</td><td>${u.created ? fmtDay(u.created * 1000) : ""}</td><td>${u.seen ? fmtDay(u.seen * 1000) + " " + fmtTime(u.seen * 1000) : "nunca"}</td>
           <td class="acts">${u.fixed || low(u.nick) === low(S.id.nick) ? '<span class="mute small">holo-config.php</span>' : `<button class="btn sm" data-dis="${esc(u.nick)}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? "REATIVAR" : "DESATIVAR"}</button>
-          <button class="btn sm" data-adm="${esc(u.nick)}" data-v="${u.admin ? 0 : 1}">${u.admin ? "TIRAR ADMIN" : "TORNAR ADMIN"}</button><button class="btn sm danger" data-del="${esc(u.nick)}">APAGAR</button>`}</td></tr>`).join("")}</tbody></table>
+          <button class="btn sm" data-adm="${esc(u.nick)}" data-v="${u.admin ? 0 : 1}">${u.admin ? "TIRAR ADMIN" : "TORNAR ADMIN"}</button><button class="btn sm danger" data-del="${esc(u.nick)}">APAGAR</button>`}${u.totp && low(u.nick) !== low(S.id.nick) ? `<button class="btn sm" data-r2="${esc(u.nick)}">DESLIGAR 2 ETAPAS</button>` : ""}</td></tr>`).join("")}</tbody></table>
           <p class="mute small">${r.list.length} contas. Desativar derruba a pessoa na hora e impede o login. Apagar libera o nick (a pessoa perde a conta). Ninguém, nem o administrador, consegue ler as mensagens.</p>`;
         body.querySelectorAll("[data-dis]").forEach((b) => b.onclick = async () => { const r2 = await ask({ op: "adm_set", nick: b.dataset.dis, disabled: b.dataset.v === "1" }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
         body.querySelectorAll("[data-adm]").forEach((b) => b.onclick = async () => { const r2 = await ask({ op: "adm_set", nick: b.dataset.adm, admin: b.dataset.v === "1" }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
+        body.querySelectorAll("[data-r2]").forEach((b) => b.onclick = async () => { if (!confirm(`Desligar as duas etapas de ${b.dataset.r2}? Use só se a pessoa perdeu o celular e os códigos reserva, e você confirmou que é ela.`)) return; const r2 = await ask({ op: "adm_set", nick: b.dataset.r2, reset_2fa: true }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
         body.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { if (!confirm(`Apagar a conta ${b.dataset.del}? A pessoa perde o nick e a conta. Não dá para desfazer.`)) return; const r2 = await ask({ op: "adm_delete", nick: b.dataset.del }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
       } else if (tab === "invites") {
         const r = await ask({ op: "invites", all: true }, "invites");
@@ -768,6 +788,9 @@
           <button class="btn" id="sProf">SALVAR PERFIL</button>
           <div class="side-title">CONTA</div>
           <div class="row"><button class="btn" id="sInv">CONVITES</button><button class="btn" id="sPw">TROCAR SENHA</button><button class="btn" id="sExp">BACKUP DA CHAVE</button></div>
+          <div class="side-title">SEGURANÇA</div>
+          <div class="row"><span class="grow small" id="sMailInfo">E-mail: ...</span><button class="btn sm" id="sMail">E-MAIL</button></div>
+          <div class="row"><span class="grow small" id="s2faInfo">Duas etapas: ...</span><button class="btn sm" id="s2fa">DUAS ETAPAS</button></div>
           <p class="mute small">A chave de conversa fica guardada no servidor, cifrada com a sua senha: entre com nick e senha em qualquer aparelho. O backup é uma cópia extra.</p></div>
         <div><div class="side-title">AVISOS</div>
           <label class="check"><input type="checkbox" id="sSound" ${S.settings.sound ? "checked" : ""}> Som de mensagem</label>
@@ -793,6 +816,14 @@
         catch (e) { toast(e.message, "err"); }
       };
       $("#sInv", box).onclick = () => { close(); invitesDialog(); };
+      ask({ op: "me" }, "me").then((me) => {
+        S.me = me;
+        $("#sMailInfo", box).innerHTML = me.email ? `E-mail: <b>${esc(me.email)}</b> ${me.email_ok ? '<span class="txt-ok">confirmado</span>' : '<span class="txt-warn">não confirmado</span>'}` : '<span class="txt-warn">Sem e-mail: não dá para recuperar a conta</span>';
+        $("#s2faInfo", box).innerHTML = me.totp ? `Duas etapas: <span class="txt-ok">ligadas</span> · ${me.backup_left} códigos reserva` : "Duas etapas: desligadas";
+        $("#s2fa", box).textContent = me.totp ? "DESLIGAR DUAS ETAPAS" : "LIGAR DUAS ETAPAS";
+      }).catch(() => {});
+      $("#sMail", box).onclick = () => { close(); emailDialog(S.me && S.me.email); };
+      $("#s2fa", box).onclick = () => { close(); totpDialog().catch((e) => toast(e.message, "err")); };
       $("#sPw", box).onclick = () => { close(); passwordDialog(); };
       $("#sExp", box).onclick = () => { close(); exportDialog(); };
       $("#sSound", box).onchange = (e) => { S.settings.sound = e.target.checked; saveSettings(); };
@@ -818,6 +849,124 @@
     $("#bnX").onclick = () => { b.hidden = true; };
   }
   async function reconnect() { if (S.net) { await S.net.stop(); S.net.start(); } }
+
+  // ------------------------------------------------------------------ recuperar a conta pelo e-mail
+  function recoverDialog(nick0, remember) {
+    let nick = nick0 || "";
+    const step1 = () => modal(`<h2>Esqueci a senha</h2><p class="mute">Enviamos um código para o e-mail confirmado da conta.</p>
+      <label class="field">Nick<input id="rn" value="${esc(nick)}" spellcheck="false" autocapitalize="off"></label><div class="err" id="re" hidden></div>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">ENVIAR CÓDIGO</button></div>`, (box, close) => {
+      $("#go", box).onclick = async () => {
+        nick = $("#rn", box).value.trim();
+        if (!nick) return;
+        working($("#go", box), true, "ENVIANDO...");
+        try { const r = await transport({ op: "recover_start", nick }); if (r.op === "error") throw new Error(r.msg); close(); step2(r.msg); }
+        catch (e) { $("#re", box).textContent = e.message; $("#re", box).hidden = false; working($("#go", box), false); }
+      };
+    });
+    const step2 = (msg) => modal(`<h2>Nova senha</h2><p class="mute">${esc(msg)} Veja também a caixa de spam.</p>
+      <label class="field">Código do e-mail<input id="rc" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+      <label class="field">Nova senha<input id="rp1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="rp2" type="password" autocomplete="new-password"></label>
+      <label class="field" id="roBox" hidden>Código de duas etapas<input id="ro" inputmode="numeric" maxlength="12" placeholder="6 dígitos do app (ou um código reserva)"></label>
+      <p class="mute small">Ao recuperar, a conta ganha uma <b>chave de conversa nova</b>. O nick, as salas e os contatos continuam, mas as mensagens privadas antigas guardadas cifradas deixam de abrir, e os seus contatos veem o aviso de que você recuperou a conta.</p>
+      <div class="err" id="re" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">RECUPERAR</button></div>`, (box, close) => {
+      const er = (t) => { $("#re", box).textContent = t; $("#re", box).hidden = !t; };
+      $("#go", box).onclick = async () => {
+        const p1 = $("#rp1", box).value;
+        if (p1.length < 8) return er("A senha precisa de pelo menos 8 caracteres");
+        if (p1 !== $("#rp2", box).value) return er("As senhas não batem");
+        working($("#go", box), true, "RECUPERANDO..."); await idle();
+        try {
+          const id = C.identityFromSeed(nick, C.newSeed()), salt = C.newSalt(), k = C.accountKeys(p1, salt);
+          const otp = $("#roBox", box).hidden ? "" : $("#ro", box).value.trim();
+          const r = await transport({ op: "recover_finish", nick, code: $("#rc", box).value.trim(), pk: id.pkB64, salt, auth: k.auth, box: C.sealSeed(id.seed, k.enc), sig: C.recoverSignature(id, HOST), ...(otp ? { otp } : {}) });
+          if (r.op === "error" && r.code === "need_2fa") { $("#roBox", box).hidden = false; $("#ro", box).focus(); working($("#go", box), false); return er(r.msg); }
+          if (r.op === "error") throw new Error(r.msg);
+          const final = C.identityFromSeed(r.nick, id.seed);
+          for (const key of ["holo.dms", "holo.dmlog"]) store.del(key);   // as privadas antigas eram da chave anterior
+          close(); remember(final); start(final);
+          toast("Conta recuperada: senha nova e chave nova", "ok");
+        } catch (e) { er(e.message); working($("#go", box), false); }
+      };
+    }, { sticky: true });
+    step1();
+  }
+  // e-mail: cadastrar ou trocar (confirma com o código enviado)
+  function emailDialog(current) {
+    modal(`<h2>E-mail da conta</h2><p class="mute">${current ? "Atual: <b>" + esc(current) + "</b>. " : ""}É por ele que você recupera a conta se esquecer a senha.</p>
+      <label class="field">E-mail<input id="em" type="email" maxlength="120" autocomplete="email"></label>
+      <div id="emCodeBox" hidden><label class="field">Código enviado<input id="emc" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label></div>
+      <div class="err" id="ee" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">ENVIAR CÓDIGO</button></div>`, (box, close) => {
+      let sent = false;
+      const er = (t) => { $("#ee", box).textContent = t; $("#ee", box).hidden = !t; };
+      $("#go", box).onclick = async () => {
+        try {
+          if (!sent) {
+            const r = await ask({ op: "email_set", email: $("#em", box).value.trim() }, "email_sent");
+            if (r.op === "error") return er(r.msg);
+            sent = true; $("#emCodeBox", box).hidden = false; $("#emc", box).focus(); $("#go", box).textContent = "CONFIRMAR"; er(""); toast("Código enviado para " + r.email, "ok");
+          } else {
+            const r = await ask({ op: "email_verify", code: $("#emc", box).value.trim() }, "email_ok");
+            if (r.op === "error") return er(r.msg);
+            close(); toast("E-mail confirmado: " + r.email, "ok"); $("#banner").hidden = true;
+          }
+        } catch (e) { er(e.message); }
+      };
+    });
+  }
+  // depois de entrar: lembra de cadastrar ou confirmar o e-mail
+  async function checkAccount() {
+    try {
+      const me = await ask({ op: "me" }, "me");
+      S.me = me;
+      if (!me.email || !me.email_ok) {
+        showBanner(`<span>${me.email ? `Confirme o seu e-mail (<b>${esc(me.email)}</b>) com o código que enviamos.` : "Cadastre um <b>e-mail</b> para recuperar a conta se esquecer a senha."}</span>` +
+          `${me.email && me.email_pending ? '<input id="bnCode" inputmode="numeric" maxlength="6" placeholder="código" style="width:110px"><button class="btn sm primary" id="bnOk">CONFIRMAR</button>' : ""}<button class="btn sm" id="bnMail">${me.email ? "TROCAR / REENVIAR" : "CADASTRAR E-MAIL"}</button>`);
+        $("#bnMail").onclick = () => emailDialog(me.email);
+        const ok = $("#bnOk");
+        if (ok) ok.onclick = async () => { const r = await ask({ op: "email_verify", code: $("#bnCode").value.trim() }, "email_ok"); if (r.op === "error") return toast(r.msg, "err"); $("#banner").hidden = true; toast("E-mail confirmado", "ok"); };
+      } else if (me.totp && me.backup_left <= 2) showBanner(`<span>Restam só <b>${me.backup_left}</b> códigos reserva das duas etapas: gere novos em Configurações (desligue e ligue de novo).</span>`);
+    } catch {}
+  }
+  // duas etapas: ligar (QR do app autenticador + códigos reserva) e desligar
+  async function totpDialog() {
+    const me = await ask({ op: "me" }, "me").catch(() => S.me || {});
+    if (me.totp) {
+      return modal(`<h2>Desligar as duas etapas</h2><label class="field">Senha<input id="tp" type="password" autocomplete="current-password"></label><label class="field">Código do app (ou reserva)<input id="to" inputmode="numeric" maxlength="12"></label>
+        <div class="err" id="te" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn danger" id="go">DESLIGAR</button></div>`, (box, close) => {
+        $("#go", box).onclick = async () => {
+          working($("#go", box), true); await idle();
+          try {
+            const pre = await transport({ op: "prelogin", nick: S.id.nick });
+            const r = await ask({ op: "totp_disable", auth: C.accountKeys($("#tp", box).value, pre.salt).auth, otp: $("#to", box).value.trim() }, "totp_off");
+            if (r.op === "error") throw new Error(r.msg);
+            close(); toast("Verificação em duas etapas desligada", "ok");
+          } catch (e) { $("#te", box).textContent = e.message; $("#te", box).hidden = false; working($("#go", box), false); }
+        };
+      });
+    }
+    const st = await ask({ op: "totp_setup" }, "totp_setup");
+    if (st.op === "error") return toast(st.msg, "err");
+    let qr = "";
+    try { const q = window.qrcode(0, "M"); q.addData(st.uri); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 3, scalable: true }); } catch {}
+    modal(`<h2>Verificação em duas etapas</h2><p class="mute">1. No celular, abra um app autenticador (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...) e leia o QR code.</p>
+      <div class="qr">${qr}</div><p class="mute small">Sem câmera? Digite a chave no app: <code class="sel">${esc(st.secret.match(/.{1,4}/g).join(" "))}</code></p>
+      <label class="field">2. Digite o código de 6 dígitos que o app mostra<input id="tc" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+      <div class="err" id="te" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">LIGAR</button></div>`, (box, close) => {
+      $("#go", box).onclick = async () => {
+        const r = await ask({ op: "totp_enable", code: $("#tc", box).value.trim() }, "totp_on");
+        if (r.op === "error") { $("#te", box).textContent = r.msg; $("#te", box).hidden = false; return; }
+        close();
+        modal(`<h2>Pronto: duas etapas ligadas</h2><p>Guarde estes <b>códigos reserva</b> num lugar seguro. Cada um vale uma vez, para entrar se você perder o celular:</p>
+          <div class="backup">${r.backup.map((c) => `<code>${esc(c)}</code>`).join("")}</div>
+          <div class="row end"><button class="btn" id="cp">COPIAR</button><button class="btn" id="dl">BAIXAR .TXT</button><button class="btn primary" data-close>JÁ GUARDEI</button></div>`, (b2) => {
+          const txt = "ARASAKA HOLO - codigos reserva de " + S.id.nick + "\n\n" + r.backup.join("\n") + "\n\nCada codigo vale uma vez.\n";
+          $("#cp", b2).onclick = () => navigator.clipboard.writeText(txt).then(() => toast("Copiados", "ok"));
+          $("#dl", b2).onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = `holo-codigos-reserva-${S.id.nick}.txt`; document.body.appendChild(a); a.click(); a.remove(); };
+        }, { sticky: true });
+      };
+    });
+  }
 
   // ------------------------------------------------------------------ entrada: entrar com nick e senha, ou criar conta com convite
   function gate() {
@@ -860,6 +1009,7 @@
     draw();
     show(saved ? "known" : inv ? "up" : "in");
     $("#upNick").oninput = () => { const v = $("#upNick").value.trim(); err(v && !C.validNick(v) ? "Use de 2 a 24 letras ou números (pode ter . _ -), começando com letra ou número" : ""); };
+    $("#forgotBtn").onclick = () => recoverDialog($("#inNick").value.trim(), remember);
     $("#importBtn").onclick = async () => {
       try { imported = await importFlow(); if (imported) { $("#upNick").value = imported.nick; $("#upNick").readOnly = true; show("up"); toast(`Chave de ${imported.nick} carregada: agora use um convite e crie a senha`, "ok"); } }
       catch (e) { err(e.message); }
@@ -881,7 +1031,9 @@
           working(btn, true, "ENTRANDO..."); await idle();
           const pre = await transport({ op: "prelogin", nick });
           const k = C.accountKeys(pw, pre.salt);
-          const r = await transport({ op: "login", nick, auth: k.auth });
+          const otp = $("#inOtpBox").hidden ? "" : $("#inOtp").value.trim();
+          const r = await transport({ op: "login", nick, auth: k.auth, ...(otp ? { otp } : {}) });
+          if (r.op === "error" && r.code === "need_2fa") { $("#inOtpBox").hidden = false; $("#inOtp").focus(); working(btn, false); return err("Esta conta usa verificação em duas etapas: digite o código do app autenticador."); }
           if (r.op === "error") throw new Error(r.msg);
           let seed;
           try { seed = C.openSeed(r.box, k.enc); } catch { throw new Error("nick ou senha errados"); }
@@ -895,16 +1047,18 @@
           if (!C.validNick(nick)) return err("Escolha um nick: 2 a 24 letras ou números (pode ter . _ -)");
           if (pw.length < 8) return err("A senha precisa de pelo menos 8 caracteres");
           if (pw !== $("#upPass2").value) return err("As senhas não batem");
+          const email = $("#upEmail").value.trim();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("Informe um e-mail: é por ele que você recupera a conta se esquecer a senha");
           working(btn, true, "CRIANDO A CONTA..."); await idle();
           const id = imported && low(imported.nick) === low(nick) ? imported : C.identityFromSeed(nick, C.newSeed());
           const salt = C.newSalt(), k = C.accountKeys(pw, salt);
-          const r = await transport({ op: "register", invite: code, nick, pk: id.pkB64, salt, auth: k.auth, box: C.sealSeed(id.seed, k.enc), sig: C.registerSignature(id, code, HOST), avatar: prof.a, color: prof.c });
+          const r = await transport({ op: "register", invite: code, nick, pk: id.pkB64, salt, auth: k.auth, box: C.sealSeed(id.seed, k.enc), sig: C.registerSignature(id, code, HOST), avatar: prof.a, color: prof.c, email });
           if (r.op === "error") throw new Error(r.msg);
           S.profile = prof; store.set("holo.profile", prof);
           if (location.hash.includes("convite=")) history.replaceState(null, "", location.pathname);
           const final = C.identityFromSeed(r.nick, id.seed);
           remember(final); start(final);
-          toast(r.admin ? "Conta criada. Você é administrador desta rede." : "Conta criada. Bem-vindo ao HOLO!", "ok");
+          toast((r.admin ? "Conta criada. Você é administrador desta rede." : "Conta criada. Bem-vindo ao HOLO!") + (r.email_sent ? ` Enviamos um código para ${r.email}.` : ""), "ok");
         }
       } catch (x) { err(x.message); working(btn, false); }
     };
@@ -953,7 +1107,7 @@
         S.state = state; renderConn();
         const b = $("#banner");
         if (state === "refused") {
-          b.className = "banner"; b.innerHTML = `<span>${esc(info.text)}</span><button class="btn sm" id="bnOut">SAIR</button>`;
+          b.className = "banner"; b.innerHTML = `<span>${esc(info.text)}</span><button class="btn sm" id="bnOut">${info.code === "key_changed" ? "ENTRAR DE NOVO" : "SAIR"}</button>`;
           b.hidden = false; $("#bnOut").onclick = () => logout();
         } else if (state === "offline") { $("#meState").textContent = "sem conexão: " + (info && info.text || ""); }
         else if (state === "login" && info) toast(info.text);

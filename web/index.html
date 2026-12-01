@@ -42,13 +42,16 @@
         <div id="paneIn">
           <label class="field">Nick<input id="inNick" name="username" maxlength="24" autocomplete="username" spellcheck="false" autocapitalize="off"></label>
           <label class="field">Senha<input id="inPass" name="password" type="password" autocomplete="current-password"></label>
+          <label class="field" id="inOtpBox" hidden>Código de duas etapas<input id="inOtp" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="6 dígitos do app (ou um código reserva)"></label>
           <label class="check"><input type="checkbox" id="remember" checked> Lembrar neste aparelho</label>
           <button class="btn primary wide" type="submit" id="inGo">ENTRAR</button>
+          <button class="link" type="button" id="forgotBtn">Esqueci a senha</button>
           <small class="hint">Não tem conta? Só com convite: peça para alguém que já usa o HOLO gerar um para você.</small>
         </div>
         <div id="paneUp" hidden>
           <label class="field">Código do convite<input id="upInvite" maxlength="40" placeholder="ex.: ABCD-EFGH-JKLM" spellcheck="false" autocapitalize="characters" autocomplete="off"></label>
           <label class="field">Nick<input id="upNick" name="username" maxlength="24" placeholder="ex.: Kuroi, ana.runner" autocomplete="username" spellcheck="false" autocapitalize="off"></label>
+          <label class="field">E-mail<input id="upEmail" type="email" maxlength="120" autocomplete="email" placeholder="para recuperar a conta se esquecer a senha"></label>
           <div class="two"><label class="field">Senha<input id="upPass" type="password" autocomplete="new-password"></label><label class="field">Repita a senha<input id="upPass2" type="password" autocomplete="new-password"></label></div>
           <div class="field">Avatar<div class="avatars" id="avPick"></div></div>
           <div class="field">Cor do nick<div class="colors" id="colorPick"></div></div>
@@ -98,6 +101,7 @@
   <div class="boot" id="boot"><img src="assets/arasaka-holo.svg" alt="" width="72" height="72"><span>HOLO</span></div>
 
   <script src="vendor/sodium.js"></script>
+  <script src="vendor/qrcode.js"></script>
   <script src="js/blake2b.js"></script>
   <script src="js/crypto.js"></script>
   <script src="js/net.js"></script>

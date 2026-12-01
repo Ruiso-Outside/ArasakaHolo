@@ -93,7 +93,7 @@
           try { await Promise.race([p1, p2]); } finally { this.gen++; if (this.wake) this.wake(); }
         } catch (e) {
           if (!this.running) break;
-          if (["nick_taken", "bad_auth", "bad_nick", "disabled"].includes(e.code)) { this.running = false; this.onState("refused", { text: e.message, code: e.code }); break; }
+          if (["nick_taken", "bad_auth", "bad_nick", "disabled", "key_changed"].includes(e.code)) { this.running = false; this.onState("refused", { text: e.message, code: e.code }); break; }
           this.onState("offline", { text: e.message, retry: delay });
           await sleep(delay);
           delay = Math.min(delay * 2, 30000);
@@ -114,7 +114,7 @@
           if (this.gen !== gen) break;
           this.dispatch(r);
         } catch (e) {
-          if (e.session || ++fails >= 3) throw e;
+          if (e.session || e.code === "disabled" || ++fails >= 3) throw e;
           await sleep(1000 * fails);
         }
       }

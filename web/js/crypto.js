@@ -124,6 +124,7 @@
   function sealSeed(seed, encKey) { const n = S.randombytes_buf(24); return b64(concat(n, S.crypto_secretbox_easy(seed, n, encKey))); }
   function openSeed(boxB64, encKey) { const b = ub64(boxB64); return S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), encKey); }
   const normInvite = (code) => String(code || "").trim().toUpperCase();
+  const recoverSignature = (id, host) => b64(S.crypto_sign_detached(enc.encode(`HOLO-RECOVER|${host}|${id.nick}`), id.sk));
   const registerSignature = (id, invite, host) => b64(S.crypto_sign_detached(enc.encode(`HOLO-REGISTER|${host}|${normInvite(invite)}|${id.nick}`), id.sk));
 
   // ---------------------------------------------------------------- login no servidor
@@ -163,5 +164,5 @@
 
   root.HoloCrypto = { ready, validNick, NICK_RE, MAX_TEXT, POW_BITS, b64, ub64, newSeed, identityFromSeed, fingerprint, exportKey, importKey, needsPassword,
     roomKey, roomId, sealRoom, openRoom, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
-    accountKeys, newSalt, sealSeed, openSeed, normInvite, registerSignature };
+    accountKeys, newSalt, sealSeed, openSeed, normInvite, registerSignature, recoverSignature };
 })(typeof self !== "undefined" ? self : globalThis);
