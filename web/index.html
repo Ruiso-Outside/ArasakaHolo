@@ -72,6 +72,7 @@
     <aside class="side" id="side">
       <div class="side-brand"><img src="assets/arasaka-holo.svg" alt="" width="30" height="30"><b>HOLO</b><span class="conn" id="conn" title="Conexão"></span></div>
       <button class="nav-item" id="navLobby"><span class="ic">◈</span>Salas públicas <em id="onlineCount"></em></button>
+      <button class="nav-item" id="navFriends"><span class="ic">♥</span>Amigos <em class="badge" id="friendBadge" hidden></em></button>
       <button class="nav-item" id="navAdmin" hidden><span class="ic">⚑</span>Administração</button>
       <div class="side-title">MINHAS SALAS <button class="mini" id="newRoomBtn" title="Criar ou entrar numa sala (Ctrl+J)">+</button></div>
       <div id="roomList" class="list"></div>
@@ -85,8 +86,10 @@
       <div class="callbar" id="callbar" hidden></div>
       <div class="view" id="view"></div>
       <button class="jump" id="jumpNew" type="button" hidden></button>
+      <div class="gifpop" id="gifPop" hidden></div>
       <form class="composer" id="composer" hidden>
         <textarea id="input" rows="1" maxlength="4000" placeholder="Mensagem" spellcheck="true"></textarea>
+        <button class="btn gifbtn" type="button" id="gifBtn" title="Enviar um GIF" hidden>GIF</button>
         <select id="ttl" title="Autodestruição">
           <option value="0">∞</option><option value="30">30 s</option><option value="300">5 min</option><option value="3600">1 h</option>
         </select>

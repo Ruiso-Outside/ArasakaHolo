@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.4.0";
+  const VERSION = "2.5.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -192,7 +192,7 @@
     switch (ev.op) {
       case "welcome":
         S.online = ev.online; S.ice = ev.ice || []; S.myNick = ev.nick; S.admin = !!ev.admin;
-        S.perms = ev.perms || []; S.myTags = ev.tags || []; S.tagDefs = ev.tag_defs || S.tagDefs; notePhoto(ev.nick, ev.ph || "");
+        S.perms = ev.perms || []; S.myTags = ev.tags || []; S.tagDefs = ev.tag_defs || S.tagDefs; notePhoto(ev.nick, ev.ph || ""); S.gif = ev.gif || null; $("#gifBtn").hidden = !S.gif; setTimeout(refreshFriends, 300);
         $("#navAdmin").hidden = !S.admin;
         setTimeout(checkAccount, 500);
         if (ev.motd && ev.motd !== store.get("holo.motdSeen", "")) showBanner(`<span>📢 ${esc(ev.motd)}</span>`, "info"), store.set("holo.motdSeen", ev.motd);
@@ -238,6 +238,12 @@
         const a = calls.active();
         if (a && a.kind === "room" && a.target === ch.rid && a.chan === ev.chan && low(ev.nick) !== low(S.id.nick)) { if (ev.on) calls.offerTo(ev.nick); else calls.gone(ev.nick, ch.rid); }
         if (ch.cid === S.cur) { renderChanbar(); renderMembers(); }
+        return;
+      }
+      case "friend": {
+        const msg = { request: `${ev.nick} quer ser seu amigo`, accepted: `${ev.nick} aceitou a sua amizade`, best: `${ev.nick} colocou você nos melhores amigos ★` }[ev.kind];
+        if (msg) { toast(msg, "ok"); notify("HOLO", msg); }
+        refreshFriends();
         return;
       }
       case "user_profile_upd": {
@@ -687,6 +693,140 @@
     });
   }
 
+  // ------------------------------------------------------------------ 2.5: enquadrar foto e banner
+  // Mostra a imagem num quadro (círculo para a foto, faixa 3:1 para o banner): arrastar posiciona, zoom aproxima.
+  function cropDialog(img, kind, url) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const W = kind === "photo" ? 260 : Math.max(240, Math.min(540, window.innerWidth - 80)), H = kind === "photo" ? 260 : Math.round(W / 3);
+      modal(`<h2>${kind === "photo" ? "Enquadrar a foto" : "Enquadrar o banner"}</h2>
+        <p class="mute small">Arraste a imagem para posicionar. Use o controle ou a rodinha do mouse para aproximar.</p>
+        <div class="crop-wrap"><div class="crop-stage ${kind}" id="cs" style="width:${W}px;height:${H}px"><img src="${esc(url)}" alt="" draggable="false"><div class="crop-mask"></div></div></div>
+        <label class="field">Zoom<input type="range" id="cz" min="1" max="4" step="0.01" value="1"></label>
+        <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="cok">USAR ${kind === "photo" ? "FOTO" : "BANNER"}</button></div>`, (box, close) => {
+        const cs = $("#cs", box), im = $("img", cs), zr = $("#cz", box);
+        const nw = img.naturalWidth, nh = img.naturalHeight, base = Math.max(W / nw, H / nh);
+        let z = 1, x = 0, y = 0;
+        const sc = () => base * z;
+        const clamp = () => { x = Math.min(0, Math.max(W - nw * sc(), x)); y = Math.min(0, Math.max(H - nh * sc(), y)); };
+        const draw = () => { clamp(); im.style.width = nw * sc() + "px"; im.style.height = nh * sc() + "px"; im.style.transform = `translate(${x}px, ${y}px)`; };
+        const zoomTo = (nz, cx = W / 2, cy = H / 2) => { const old = sc(); z = Math.min(4, Math.max(1, nz)); const ns = sc(); x = cx - (cx - x) * ns / old; y = cy - (cy - y) * ns / old; zr.value = z; draw(); };
+        x = (W - nw * sc()) / 2; y = (H - nh * sc()) / 2; draw();
+        let drag = null;
+        cs.onpointerdown = (e) => { cs.setPointerCapture(e.pointerId); drag = { px: e.clientX, py: e.clientY, x, y }; cs.classList.add("drag"); };
+        cs.onpointermove = (e) => { if (!drag) return; x = drag.x + e.clientX - drag.px; y = drag.y + e.clientY - drag.py; draw(); };
+        cs.onpointerup = cs.onpointercancel = () => { drag = null; cs.classList.remove("drag"); };
+        cs.addEventListener("wheel", (e) => { e.preventDefault(); const r = cs.getBoundingClientRect(); zoomTo(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+        zr.oninput = () => zoomTo(+zr.value);
+        $("#cok", box).onclick = () => { done = true; const s = sc(); resolve({ sx: -x / s, sy: -y / s, sw: W / s, sh: H / s }); close(); };
+      }, { wide: kind === "banner", onClose: () => { if (!done) reject(new Error("")); } });
+    });
+  }
+
+  // ------------------------------------------------------------------ 2.5: amigos
+  const FR_OPS = { request: "friend_request", accept: "friend_accept", decline: "friend_decline", remove: "friend_remove" };
+  async function friendAct(act, nick) {
+    if (act === "remove" && !confirm(`Desfazer a amizade com ${nick}?`)) return null;
+    const msg = act === "best" || act === "unbest" ? { op: "friend_best", nick, on: act === "best" } : { op: FR_OPS[act], nick };
+    const r = await ask(msg, "friends").catch((e) => ({ op: "error", msg: e.message }));
+    if (r.op === "error") { toast(r.msg, "err"); return null; }
+    S.friends = r; friendBadge();
+    if (act === "request") toast(r.friends.some((f) => low(f.nick) === low(nick)) ? `Agora você e ${nick} são amigos` : `Pedido enviado para ${nick}`, "ok");
+    if (S.cur === "friends") renderView();
+    return r;
+  }
+  async function refreshFriends() {
+    try { const r = await ask({ op: "friends" }, "friends"); if (r.op === "friends") { S.friends = r; friendBadge(); if (S.cur === "friends") renderView(); } } catch {}
+  }
+  function friendBadge() {
+    const n = ((S.friends || {}).incoming || []).length, b = $("#friendBadge");
+    if (b) { b.hidden = !n; b.textContent = n; }
+  }
+  const relOf = (nick) => { const f = S.friends || {}; const hit = (l) => (l || []).find((x) => low(x.nick) === low(nick)); const fr = hit(f.friends); return fr ? (fr.best ? "best" : "friend") : hit(f.incoming) ? "incoming" : hit(f.outgoing) ? "outgoing" : "none"; };
+  function friendBtns(rel) {
+    if (rel === "none") return '<button class="btn" data-fr="request">+ ADICIONAR AMIGO</button>';
+    if (rel === "outgoing") return '<button class="btn ghost" data-fr="decline" title="Cancelar o pedido">PEDIDO ENVIADO ✕</button>';
+    if (rel === "incoming") return '<button class="btn primary" data-fr="accept">ACEITAR AMIZADE</button><button class="btn ghost" data-fr="decline">RECUSAR</button>';
+    if (rel === "friend") return '<button class="btn" data-fr="best" title="Até 4 melhores amigos aparecem em destaque no seu perfil">☆ MELHOR AMIGO</button><button class="btn ghost" data-fr="remove">DESFAZER AMIZADE</button>';
+    if (rel === "best") return '<button class="btn best-on" data-fr="unbest" title="Tirar dos melhores amigos">★ MELHOR AMIGO</button><button class="btn ghost" data-fr="remove">DESFAZER AMIZADE</button>';
+    return "";
+  }
+  function bestHtml(list) {
+    if (!list || !list.length) return "";
+    return `<div class="prof-sec prof-best"><h4>★ MELHORES AMIGOS</h4><div class="best-grid">${list.map((b) => `<button class="best-card" data-pf="${esc(b.nick)}" title="Ver o perfil de ${esc(b.nick)}">${avatar(b.a, b.c, b.nick)}<span style="color:${esc(AV.colorOf(b.nick, b.c))}">${esc(b.nick)}</span>${b.online ? '<i class="on-dot"></i>' : ""}</button>`).join("")}</div></div>`;
+  }
+  function renderFriends(v) {
+    const f = S.friends;
+    if (!f) { v.innerHTML = '<div class="lobby"><p class="mute">carregando...</p></div>'; refreshFriends(); return; }
+    for (const x of [...f.friends, ...f.incoming, ...f.outgoing]) notePhoto(x.nick, x.ph || "");
+    const tab = S.frTab || (f.incoming.length ? "pedidos" : "online");
+    const online = f.friends.filter((x) => x.online), best = f.friends.filter((x) => x.best).length;
+    const row = (x, acts) => `<div class="fr-row">${avatar(x.a, x.c, x.nick)}<div class="grow"><button class="link inline fr-name" data-pf="${esc(x.nick)}" style="color:${esc(AV.colorOf(x.nick, x.c))}">${esc(x.nick)}</button>${tagPill(x.t)}${x.best ? ' <span class="best-star" title="Melhor amigo">★</span>' : ""}<small>${x.online ? '<span class="on-dot"></span> online' : "offline"}</small></div><div class="fr-acts">${acts}</div></div>`;
+    const friendActs = (x) => `<button class="btn sm" data-dm="${esc(x.nick)}">MENSAGEM</button><button class="btn sm ${x.best ? "best-on" : ""}" data-fa="${x.best ? "unbest" : "best"}" data-n="${esc(x.nick)}" title="${x.best ? "Tirar dos melhores amigos" : "Marcar como melhor amigo (até 4)"}">${x.best ? "★" : "☆"}</button><button class="btn sm ghost" data-fa="remove" data-n="${esc(x.nick)}" title="Desfazer amizade">✕</button>`;
+    let body = "";
+    if (tab === "online" || tab === "todos") {
+      const list = tab === "online" ? online : f.friends;
+      body = list.length ? list.sort((a, b) => (b.best - a.best) || (b.online - a.online) || a.nick.localeCompare(b.nick)).map((x) => row(x, friendActs(x))).join("")
+        : `<p class="empty-s">${tab === "online" ? "Nenhum amigo online agora." : "Você ainda não tem amigos aqui. Clique no nome de alguém e em ADICIONAR AMIGO, ou use a aba Adicionar."}</p>`;
+    } else if (tab === "pedidos") {
+      body = `<div class="side-title" style="padding-left:0">RECEBIDOS (${f.incoming.length})</div>${f.incoming.map((x) => row(x, `<button class="btn sm primary" data-fa="accept" data-n="${esc(x.nick)}">ACEITAR</button><button class="btn sm ghost" data-fa="decline" data-n="${esc(x.nick)}">RECUSAR</button>`)).join("") || '<p class="empty-s">Nenhum pedido recebido.</p>'}
+        <div class="side-title" style="padding-left:0">ENVIADOS (${f.outgoing.length})</div>${f.outgoing.map((x) => row(x, `<button class="btn sm ghost" data-fa="decline" data-n="${esc(x.nick)}">CANCELAR</button>`)).join("") || '<p class="empty-s">Nenhum pedido enviado.</p>'}`;
+    } else {
+      body = `<section class="set-card"><h3>Adicionar amigo</h3><p class="mute">Digite o nick exato da pessoa. Ela recebe o pedido na hora e decide se aceita.</p>
+        <div class="row"><input id="frNick" maxlength="24" placeholder="nick" spellcheck="false" autocapitalize="off"><button class="btn primary" id="frGo">ENVIAR PEDIDO</button></div></section>`;
+    }
+    v.innerHTML = `<div class="lobby"><div class="tabs-row">${[["online", `Online (${online.length})`], ["todos", `Todos (${f.friends.length})`], ["pedidos", `Pedidos${f.incoming.length ? ` (${f.incoming.length})` : ""}`], ["adicionar", "Adicionar"]].map(([k, t]) => `<button class="btn sm ${k === tab ? "primary" : ""}" data-ft="${k}">${t}</button>`).join("")}<span class="grow"></span><span class="mute small">★ melhores amigos: ${best}/${f.max_best || 4}</span></div><div class="fr-list">${body}</div></div>`;
+    v.querySelectorAll("[data-ft]").forEach((b) => b.onclick = () => { S.frTab = b.dataset.ft; renderView(); });
+    v.querySelectorAll("[data-pf]").forEach((b) => b.onclick = () => personMenu(b.dataset.pf));
+    v.querySelectorAll("[data-dm]").forEach((b) => b.onclick = async () => { try { await openDm(b.dataset.dm); } catch (e) { toast(e.message, "err"); } });
+    v.querySelectorAll("[data-fa]").forEach((b) => b.onclick = () => friendAct(b.dataset.fa, b.dataset.n));
+    const go = $("#frGo", v);
+    if (go) { const inp = $("#frNick", v); const send = async () => { const n = inp.value.trim(); if (!n) return; if (await friendAct("request", n)) inp.value = ""; }; go.onclick = send; inp.onkeydown = (e) => { if (e.key === "Enter") send(); }; inp.focus(); }
+  }
+
+  // ------------------------------------------------------------------ 2.5: GIFs (GIPHY)
+  const GIF_RE = /^https:\/\/(media\d*|i)\.giphy\.com\/media\/[A-Za-z0-9_./-]+\.(gif|webp)(\?[A-Za-z0-9=&._-]*)?$/;
+  const textHtml = (t) => { const u = String(t || "").trim(); return GIF_RE.test(u) ? `<img class="gif" src="${esc(u)}" alt="GIF" loading="lazy" decoding="async">` : linkify(t); };
+  const gifState = { q: "", off: 0, busy: false, timer: 0 };
+  function gifToggle(force) {
+    const pop = $("#gifPop");
+    const open = force == null ? pop.hidden : force;
+    pop.hidden = !open;
+    if (!open) return;
+    pop.innerHTML = `<div class="gif-head"><input id="gifQ" placeholder="Buscar GIFs" maxlength="50" autocomplete="off"><button type="button" class="mini" id="gifX" title="Fechar">✕</button></div>
+      <div class="gif-grid" id="gifGrid"></div><div class="gif-foot"><button type="button" class="link inline" id="gifMore" hidden>carregar mais</button><span class="grow"></span><span class="mute small">Powered by GIPHY</span></div>`;
+    const q = $("#gifQ", pop);
+    q.oninput = () => { clearTimeout(gifState.timer); gifState.timer = setTimeout(() => gifSearch(q.value.trim(), true), 350); };
+    q.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); gifToggle(false); $("#input").focus(); } };
+    $("#gifX", pop).onclick = () => gifToggle(false);
+    $("#gifMore", pop).onclick = () => gifSearch(gifState.q, false);
+    q.focus();
+    gifSearch("", true);
+  }
+  async function gifSearch(q, fresh) {
+    const g = S.gif; if (!g || gifState.busy) return;
+    if (fresh) { gifState.q = q; gifState.off = 0; }
+    gifState.busy = true;
+    const grid = $("#gifGrid"); if (!grid) { gifState.busy = false; return; }
+    if (fresh) grid.innerHTML = '<p class="mute small">carregando...</p>';
+    try {
+      const url = `https://api.giphy.com/v1/gifs/${q ? "search" : "trending"}?api_key=${encodeURIComponent(g.giphy)}&limit=24&offset=${gifState.off}&rating=${encodeURIComponent(g.rating || "pg-13")}${q ? "&lang=pt&q=" + encodeURIComponent(q) : ""}`;
+      const r = await fetch(url, { referrerPolicy: "no-referrer", credentials: "omit" });
+      if (!r.ok) throw new Error(r.status === 429 ? "Muitas buscas de GIF agora: tente daqui a pouco" : "O GIPHY não respondeu");
+      const d = await r.json();
+      const items = (d.data || []).map((x) => {
+        const im = x.images || {}, pv = im.fixed_width_small || im.fixed_width || {}, sd = im.fixed_height || im.downsized || {};
+        return { prev: pv.webp || pv.url, send: sd.webp || sd.url, title: x.title || "GIF" };
+      }).filter((x) => x.prev && GIF_RE.test(x.prev) && x.send && GIF_RE.test(x.send));
+      if (fresh) grid.innerHTML = "";
+      grid.insertAdjacentHTML("beforeend", items.map((x) => `<button type="button" class="gif-it" data-u="${esc(x.send)}" title="${esc(x.title)}"><img src="${esc(x.prev)}" alt="${esc(x.title)}" loading="lazy"></button>`).join("") || (fresh ? '<p class="mute small">Nada encontrado.</p>' : ""));
+      gifState.off += items.length;
+      const more = $("#gifMore"); if (more) more.hidden = !items.length;
+      grid.querySelectorAll(".gif-it:not([data-b])").forEach((b) => { b.dataset.b = 1; b.onclick = () => { send(b.dataset.u); gifToggle(false); $("#input").focus(); }; });
+    } catch (e) { if (fresh) grid.innerHTML = `<p class="err">${esc(e.message)}</p>`; else toast(e.message, "err"); }
+    gifState.busy = false;
+  }
+
   // ------------------------------------------------------------------ desenho: lista lateral
   function renderMe() {
     $("#meAv").outerHTML = `<span class="av" id="meAv" style="--c:${esc(S.profile.c)}">${AV.svg(S.profile.a, S.profile.c)}</span>`;
@@ -710,6 +850,7 @@
     $("#dmList").innerHTML = dms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
     $("#navLobby").classList.toggle("active", S.cur === "lobby");
     $("#navAdmin").classList.toggle("active", S.cur === "admin");
+    $("#navFriends").classList.toggle("active", S.cur === "friends");
     $("#meCard").classList.toggle("active", S.cur === "settings");
     document.querySelectorAll("#side [data-cid]").forEach((b) => b.onclick = () => { select(b.dataset.cid); closeDrawers(); });
     setTitle();
@@ -717,7 +858,7 @@
 
   // ------------------------------------------------------------------ desenho: topo, conversa, membros
   function select(cid) {
-    S.cur = S.chans.has(cid) ? cid : cid === "admin" && S.admin ? "admin" : cid === "settings" ? "settings" : "lobby";
+    S.cur = S.chans.has(cid) ? cid : cid === "admin" && S.admin ? "admin" : cid === "settings" ? "settings" : cid === "friends" ? "friends" : "lobby";
     const ch = S.chans.get(S.cur);
     if (ch) ch.unread = 0;
     $("#composer").hidden = !ch;
@@ -731,6 +872,7 @@
     const ch = S.chans.get(S.cur);
     const c = calls.active();
     const burger = '<button class="mini burger" id="burger" title="Menu">☰</button>';
+    if (S.cur === "friends") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Amigos</h2><small>quem você adicionou, pedidos e melhores amigos</small></div>`; bindTop(); return; }
     if (S.cur === "settings") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Configurações</h2><small>${esc(S.id.nick)} · conta, segurança, perfil e avisos</small></div>`; bindTop(); return; }
     if (S.cur === "admin") { $("#top").innerHTML = `${burger}<div class="grow"><h2>Administração</h2><small>${tagPill(S.myTags)} o que a sua tag permite: ${(S.perms || []).map((p) => GPERM_NAMES[p]).join(", ").toLowerCase()}</small></div>`; bindTop(); return; }
     if (!ch) { $("#top").innerHTML = `${burger}<div class="grow"><h2>Salas públicas</h2><small>${S.online ? S.online + " pessoas online agora" : ""}</small></div>`; bindTop(); return; }
@@ -818,7 +960,7 @@
     // mensagens seguidas da mesma pessoa (até 5 min) ficam juntas, sem repetir nome e avatar
     if (!sep && prev && !prev.sys && prev.n === m.n && prev.trust === m.trust && m.at - prev.at < 300000 && !m.exp && !prev.exp) {
       return `<div class="msg cont ${m.mine ? "mine" : ""} ${mentionsMe(m) ? "mention" : ""}" data-id="${esc(m.id)}"><time class="side-time" title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${fmtTime(m.at)}</time>
-        <div class="body">${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}<div class="text">${linkify(m.t)}</div></div></div>`;
+        <div class="body">${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}<div class="text">${textHtml(m.t)}</div></div></div>`;
     }
     return sep + msgFull(m);
   }
@@ -831,12 +973,13 @@
       ${avatar(m.p && m.p.a, color, m.n)}
       <div class="body"><div class="who"><b style="color:${esc(color)}" data-nick="${esc(m.n)}">${esc(m.n)}</b>${tagPill(tagsOf(m.n))}${warn}<time title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${m.hist || m.stored ? fmtDay(m.at) + " " : ""}${fmtTime(m.at)}</time>
       ${m.exp ? `<span class="ttl" data-exp="${m.exp}">⏳ ${left}s</span>` : ""}${m.late ? '<span class="pend" title="A hora da mensagem está muito diferente da atual">hora estranha</span>' : ""}${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}</div>
-      <div class="text">${linkify(m.t)}</div></div></div>`;
+      <div class="text">${textHtml(m.t)}</div></div></div>`;
   }
   function renderView() {
     const v = $("#view");
     const ch = S.chans.get(S.cur);
     if (S.cur === "admin") return renderAdmin(v);
+    if (S.cur === "friends") return renderFriends(v);
     if (S.cur === "settings") return renderSettings(v);
     if (!ch) return renderLobby(v);
     const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 80;
@@ -915,19 +1058,23 @@
     const body = (p) => `${head(p)}
       <div class="prof-body">
         ${p.disabled ? '<p class="err">Esta conta está desativada.</p>' : ""}
+        ${bestHtml(p.best)}
         ${(p.t || []).length ? `<div class="prof-sec"><h4>TAGS</h4><div class="prof-tags">${tagChips(p.t)}</div></div>` : ""}
         <div class="prof-sec"><h4>SOBRE</h4>${p.bio ? `<p class="prof-bio">${linkify(p.bio)}</p>` : `<p class="mute small">${self ? "Você ainda não escreveu nada sobre você." : "Nada escrito ainda."}</p>`}</div>
         ${roomHtml()}
         <div class="prof-sec prof-facts">
           ${p.created ? `<div><span class="mute">Membro desde</span><b>${since(p.created)}</b></div>` : ""}
+          ${p.friends != null ? `<div><span class="mute">Amigos</span><b>${p.friends}</b></div>` : ""}
           ${p.by ? `<div><span class="mute">Convidado por</span>${C.validNick(p.by) ? `<button class="link inline" data-by="${esc(p.by)}">${esc(p.by)}</button>` : `<b>${esc(p.by)}</b>`}</div>` : ""}
           <div><span class="mute">Impressão digital</span><b class="fp">${esc(pk ? C.fingerprint(C.ub64(pk)) : self ? C.fingerprint(S.id.pk) : "conferindo...")}</b></div>
         </div>
-        <div class="row">${self ? '<button class="btn primary" id="pmEdit">EDITAR PERFIL</button>' : `<button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}`}<button class="btn ghost" data-close>Fechar</button></div>
+        <div class="row">${self ? '<button class="btn primary" id="pmEdit">EDITAR PERFIL</button>' : `<button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}`}${self ? "" : friendBtns(p.rel || relOf(nick))}<button class="btn ghost" data-close>Fechar</button></div>
         ${!self && room && inRoom && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((x) => can(room, x)) ? `<div class="prof-sec"><h4>MODERAR NA SALA</h4><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">CARGOS</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmKick">TIRAR DA SALA</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">BANIR DA SALA</button>' : ""}</div></div>` : ""}
       </div>`;
     const bind = (box, close) => {
       const ed = $("#pmEdit", box); if (ed) ed.onclick = () => { close(); settingsDialog("perfil"); };
+      box.querySelectorAll("[data-pf]").forEach((x) => x.onclick = () => personMenu(x.dataset.pf));
+      box.querySelectorAll("[data-fr]").forEach((x) => x.onclick = async () => { x.disabled = true; if (await friendAct(x.dataset.fr, nick)) personMenu(nick); else x.disabled = false; });
       box.querySelectorAll("[data-by]").forEach((x) => x.onclick = () => { close(); personMenu(x.dataset.by); });
       const pr = $("#pmRoles", box); if (pr) pr.onclick = () => { close(); memberRolesDialog(room, nick); };
       const kick = async (ban) => { const r = await ask({ op: "room_kick", room: room.rid, nick, ban }, "room_done"); close(); if (r.op === "error") toast(r.msg, "err"); };
@@ -1294,14 +1441,14 @@
         if (kind === "photo") { notePhoto(S.id.nick, r.v); renderMe(); renderMembers(); renderView(); }
         toast(file ? (kind === "photo" ? "Foto salva" : "Banner salvo") : (kind === "photo" ? "Foto removida" : "Banner removido"), "ok");
         settingsProfile(body);
-      } catch (e) { toast(e.message, "err"); }
+      } catch (e) { if (e.message) toast(e.message, "err"); }
     };
     $("#pfPhoto", body).onclick = () => $("#pfPhotoFile", body).click();
-    $("#pfPhotoFile", body).onchange = (e) => { const fl = e.target.files[0]; if (fl) upload("photo", fl); };
+    $("#pfPhotoFile", body).onchange = (e) => { const fl = e.target.files[0]; e.target.value = ""; if (fl) upload("photo", fl); };
     $("#pfPhotoDel", body).onclick = () => upload("photo", null);
     if ($("#pfBanBtn", body)) {
       $("#pfBanBtn", body).onclick = () => $("#pfBanFile", body).click();
-      $("#pfBanFile", body).onchange = (e) => { const fl = e.target.files[0]; if (fl) upload("banner", fl); };
+      $("#pfBanFile", body).onchange = (e) => { const fl = e.target.files[0]; e.target.value = ""; if (fl) upload("banner", fl); };
       $("#pfBanDel", body).onclick = () => upload("banner", null);
     }
     $("#sProf", body).onclick = async () => {
@@ -1317,8 +1464,7 @@
     try {
       const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("Não deu para abrir essa imagem")); i.src = url; });
       const [W, H] = kind === "photo" ? [256, 256] : [1200, 400];
-      const r = Math.max(W / img.naturalWidth, H / img.naturalHeight);
-      const sw = W / r, sh = H / r, sx = (img.naturalWidth - sw) / 2, sy = (img.naturalHeight - sh) / 2;
+      const { sx, sy, sw, sh } = await cropDialog(img, kind, url);
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const g = cv.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
       const max = kind === "photo" ? 110000 : 280000;
@@ -1671,6 +1817,9 @@
     input.oninput = () => { input.style.height = ""; input.style.height = Math.min(160, input.scrollHeight) + "px"; };
     $("#navLobby").onclick = () => { select("lobby"); closeDrawers(); };
     $("#navAdmin").onclick = () => { select("admin"); closeDrawers(); };
+    $("#navFriends").onclick = () => { refreshFriends(); select("friends"); closeDrawers(); };
+    $("#gifBtn").onclick = () => gifToggle();
+    document.addEventListener("pointerdown", (e) => { const p = $("#gifPop"); if (!p.hidden && !p.contains(e.target) && e.target.id !== "gifBtn") gifToggle(false); });
     $("#newRoomBtn").onclick = () => roomDialog(true);
     $("#newDmBtn").onclick = dmDialog;
     $("#meCard").onclick = () => settingsDialog("conta");
