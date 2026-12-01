@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.3.1";
+  const VERSION = "2.4.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -37,7 +37,7 @@
     keys: store.get("holo.pins", {}),       // nick (minúsculo) -> chave pública conferida
     pendingWhois: new Map(), replay: new C.Replay(),
     settings: { sound: true, notify: false, calls: "contacts", ...store.get("holo.settings", {}) },
-    unreadTotal: 0, membersOpen: store.get("holo.members", null), userTags: {}, perms: [], myTags: [], tagDefs: [],
+    unreadTotal: 0, membersOpen: store.get("holo.members", null), userTags: {}, perms: [], myTags: [], tagDefs: [], photos: {},
   };
   const saveSettings = () => store.set("holo.settings", S.settings);
   const savePins = () => store.set("holo.pins", S.keys);
@@ -57,7 +57,10 @@
     const f = box.querySelector("input:not([type=checkbox]):not([type=range]), textarea"); if (f) f.focus();
     return close;
   }
-  const avatar = (a, c, nick) => `<span class="av" style="--c:${esc(AV.colorOf(nick || "", c))}">${AV.svg(a, AV.colorOf(nick || "", c))}</span>`;
+  const mediaUrl = (kind, nick, v) => `${SERVER}?media=${kind}&u=${encodeURIComponent(nick)}&v=${encodeURIComponent(v)}`;
+  const photoOf = (nick) => (nick && S.photos && S.photos[low(nick)]) || "";
+  function notePhoto(nick, ph) { if (!nick || ph == null || !S.photos) return; if (ph) S.photos[low(nick)] = ph; else delete S.photos[low(nick)]; }
+  const avatar = (a, c, nick) => { const ph = photoOf(nick); return ph ? `<span class="av photo" style="--c:${esc(AV.colorOf(nick || "", c))}"><img src="${esc(mediaUrl("photo", nick, ph))}" alt="" loading="lazy" decoding="async"></span>` : `<span class="av" style="--c:${esc(AV.colorOf(nick || "", c))}">${AV.svg(a, AV.colorOf(nick || "", c))}</span>`; };
   function linkify(t) {
     return esc(t).replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow">${u}</a>`).replace(/\n/g, "<br>");
   }
@@ -128,6 +131,10 @@
         ch.unread++; notify(ch.kind === "dm" ? `${m.n} (privada)` : `${m.n} em ${ch.name}`, m.t.slice(0, 120));
       }
     }
+    if (!m.hist && mentionsMe(m)) {
+      if (ch.cid !== S.cur || !here) toast(`${m.n} mencionou você em ${ch.kind === "room" ? ch.name : "privado"}`, "ok");
+      if (document.hidden) notify(`${m.n} mencionou você`, m.t.slice(0, 120));
+    }
     if (ch.kind === "dm" && !m.sys) saveDms();
     setTitle();
     if (ch.cid === S.cur && here) appendMsg(ch, m); else { renderLists(); if (ch.cid === S.cur) renderChanbar(); }
@@ -185,7 +192,7 @@
     switch (ev.op) {
       case "welcome":
         S.online = ev.online; S.ice = ev.ice || []; S.myNick = ev.nick; S.admin = !!ev.admin;
-        S.perms = ev.perms || []; S.myTags = ev.tags || []; S.tagDefs = ev.tag_defs || S.tagDefs;
+        S.perms = ev.perms || []; S.myTags = ev.tags || []; S.tagDefs = ev.tag_defs || S.tagDefs; notePhoto(ev.nick, ev.ph || "");
         $("#navAdmin").hidden = !S.admin;
         setTimeout(checkAccount, 500);
         if (ev.motd && ev.motd !== store.get("holo.motdSeen", "")) showBanner(`<span>📢 ${esc(ev.motd)}</span>`, "info"), store.set("holo.motdSeen", ev.motd);
@@ -233,6 +240,13 @@
         if (ch.cid === S.cur) { renderChanbar(); renderMembers(); }
         return;
       }
+      case "user_profile_upd": {
+        const ch = byRid(ev.room); if (!ch) return;
+        const p = ch.members.get(ev.nick); if (p) Object.assign(p, ev.p || {});
+        notePhoto(ev.nick, (ev.p || {}).ph || "");
+        if (ch.cid === S.cur) { renderMembers(); renderView(); renderChanbar(); }
+        return;
+      }
       case "user_tags": {
         const ch = byRid(ev.room); if (!ch) return;
         const p = ch.members.get(ev.nick); if (p) p.t = ev.t;
@@ -252,6 +266,7 @@
       case "joined": {
         const ch = byRid(ev.room); if (!ch) return;
         ch.members = new Map(Object.entries(ev.profiles || {}));
+        for (const [n, p] of ch.members) notePhoto(n, p.ph || "");
         for (const n of ev.members || []) if (!ch.members.has(n)) ch.members.set(n, { a: 0, c: "" });
         const first = !ch.loaded;
         ch.settings = ev.settings || { owner: "", history: "off", bans: [] };
@@ -272,7 +287,7 @@
       }
       case "presence": {
         const ch = byRid(ev.room); if (!ch) return;
-        if (ev.on) { ch.members.set(ev.nick, { a: ev.a | 0, c: ev.c || "", t: ev.t || [] }); sys(ch, `${ev.nick} entrou na sala`); }
+        if (ev.on) { ch.members.set(ev.nick, { a: ev.a | 0, c: ev.c || "", t: ev.t || [], ph: ev.ph || "" }); notePhoto(ev.nick, ev.ph || ""); sys(ch, `${ev.nick} entrou na sala`); }
         else { ch.members.delete(ev.nick); sys(ch, `${ev.nick} saiu da sala`); calls.gone(ev.nick, ev.room); }
         if (ch.cid === S.cur) { renderMembers(); renderChanbar(); } renderTop();
         return;
@@ -418,7 +433,7 @@
   }
 
   // ------------------------------------------------------------------ tags globais e cargos das salas
-  const GPERM_NAMES = { public_rooms: "Criar salas públicas (na lista)", users: "Gerenciar contas (desativar, apagar, duas etapas)", invites: "Convites sem limite e ver todos",
+  const GPERM_NAMES = { banner: "Banner no perfil", public_rooms: "Criar salas públicas (na lista)", users: "Gerenciar contas (desativar, apagar, duas etapas)", invites: "Convites sem limite e ver todos",
     moderate: "Moderar qualquer sala", motd: "Aviso para todos", tags: "Criar tags e dar tags" };
   const RPERM_NAMES = { room: "Configurar a sala", channels: "Criar e editar canais", roles: "Criar e dar cargos", kick: "Expulsar", ban: "Banir", history: "Histórico (mudar e apagar)", announce: "Escrever em canais só de leitura" };
   const RPERMS = Object.keys(RPERM_NAMES);
@@ -645,13 +660,14 @@
     modal(`<h2>${t ? "Editar tag" : "Nova tag"}</h2>
       <div class="two"><label class="field">Nome<input id="tn" maxlength="20" value="${esc(t ? t.name : "")}" placeholder="ex.: Mod, VIP, Staff"></label><label class="field">Posição (1 a ${mine - 1})<input id="tp" type="number" min="1" max="${mine - 1}" value="${t ? t.pos : Math.min(50, mine - 1)}"></label></div>
       <div class="field">Cor<div class="colors" id="tc"></div></div>
+      <label class="check"><input type="checkbox" id="tauto" ${t && t.auto ? "checked" : ""}> Dar automaticamente para quem criar conta</label>
       <div class="field">Permissões<div class="rolechecks">${Object.keys(GPERM_NAMES).map((p) => `<label class="check ${myPerms.includes(p) ? "" : "dim"}"><input type="checkbox" data-p="${p}" ${t && (t.perms || []).includes(p) ? "checked" : ""} ${myPerms.includes(p) ? "" : "disabled"}> ${GPERM_NAMES[p]}</label>`).join("")}</div></div>
       <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${t ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
       let color = t ? t.color : AV.COLORS[6];
       const draw = () => { $("#tc", box).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === color ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join(""); box.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { color = b.dataset.c; draw(); }); };
       draw();
       $("#go", box).onclick = async () => {
-        const tag = { ...(t ? { id: t.id } : {}), name: $("#tn", box).value.trim(), color, pos: +$("#tp", box).value, perms: [...box.querySelectorAll("[data-p]")].filter((x) => x.checked).map((x) => x.dataset.p) };
+        const tag = { ...(t ? { id: t.id } : {}), name: $("#tn", box).value.trim(), color, pos: +$("#tp", box).value, auto: $("#tauto", box).checked, perms: [...box.querySelectorAll("[data-p]")].filter((x) => x.checked).map((x) => x.dataset.p) };
         const r = await ask({ op: "adm_tag_save", tag }, "tags_done");
         if (r.op === "error") return toast(r.msg, "err");
         S.tagDefs = r.tags; close(); done();
@@ -784,13 +800,34 @@
       };
     });
   }
-  function msgHtml(m) {
-    if (m.sys) return `<div class="sys">${esc(m.t)}</div>`;
+  const dayKey = (t) => { const d = new Date(t); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); };
+  function dayLabel(t) {
+    const k = dayKey(t), now = Date.now();
+    if (k === dayKey(now)) return "Hoje";
+    if (k === dayKey(now - 864e5)) return "Ontem";
+    return new Date(t).toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  }
+  const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function mentionsMe(m) {
+    if (m.sys || m.mine || !S.id || !m.t) return false;
+    return new RegExp("(^|[^\\w.-])@?" + reEsc(S.id.nick) + "(?![\\w-])", "i").test(m.t);
+  }
+  function msgHtml(m, prev) {
+    const sep = !prev || dayKey(prev.at || 0) !== dayKey(m.at || Date.now()) ? `<div class="daysep"><span>${esc(dayLabel(m.at || Date.now()))}</span></div>` : "";
+    if (m.sys) return sep + `<div class="sys">${esc(m.t)}</div>`;
+    // mensagens seguidas da mesma pessoa (até 5 min) ficam juntas, sem repetir nome e avatar
+    if (!sep && prev && !prev.sys && prev.n === m.n && prev.trust === m.trust && m.at - prev.at < 300000 && !m.exp && !prev.exp) {
+      return `<div class="msg cont ${m.mine ? "mine" : ""} ${mentionsMe(m) ? "mention" : ""}" data-id="${esc(m.id)}"><time class="side-time" title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${fmtTime(m.at)}</time>
+        <div class="body">${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}<div class="text">${linkify(m.t)}</div></div></div>`;
+    }
+    return sep + msgFull(m);
+  }
+  function msgFull(m) {
     const room = S.chans.get(S.cur);
     const color = room && room.kind === "room" ? nickColor(room, m.n, m.p) : AV.colorOf(m.n, m.p && m.p.c);
     const left = m.exp ? Math.max(0, Math.ceil((m.exp - Date.now()) / 1000)) : 0;
     const warn = m.trust === "bad" ? '<span class="warn" title="Essa mensagem foi assinada com uma chave diferente da registrada para esse nick">⚠ NICK FALSO</span>' : m.trust === "pending" ? '<span class="pend" title="Conferindo a chave">…</span>' : "";
-    return `<div class="msg ${m.mine ? "mine" : ""} ${m.trust === "bad" ? "fake" : ""}" data-id="${esc(m.id)}">
+    return `<div class="msg ${m.mine ? "mine" : ""} ${m.trust === "bad" ? "fake" : ""} ${mentionsMe(m) ? "mention" : ""}" data-id="${esc(m.id)}">
       ${avatar(m.p && m.p.a, color, m.n)}
       <div class="body"><div class="who"><b style="color:${esc(color)}" data-nick="${esc(m.n)}">${esc(m.n)}</b>${tagPill(tagsOf(m.n))}${warn}<time title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${m.hist || m.stored ? fmtDay(m.at) + " " : ""}${fmtTime(m.at)}</time>
       ${m.exp ? `<span class="ttl" data-exp="${m.exp}">⏳ ${left}s</span>` : ""}${m.late ? '<span class="pend" title="A hora da mensagem está muito diferente da atual">hora estranha</span>' : ""}${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}</div>
@@ -804,17 +841,21 @@
     if (!ch) return renderLobby(v);
     const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 80;
     const shown = ch.kind === "room" ? ch.msgs.filter((m) => (m.chan || "main") === ch.cur) : ch.msgs;
-    v.innerHTML = `<div class="log" id="log">${shown.length ? shown.map(msgHtml).join("") : `<div class="sys">${ch.kind === "room" ? `Início de #${esc(chName(ch, curChan(ch)))} em ${esc(ch.name)}. As mensagens são cifradas: o servidor guarda o histórico (se o canal tiver) sem conseguir ler.` : `Conversa privada com ${esc(ch.name)}. Só vocês dois leem; se ${esc(ch.name)} estiver offline, a mensagem fica guardada (cifrada) até entrar.`}</div>`}</div>`;
+    v.innerHTML = `<div class="log" id="log">${shown.length ? shown.map((m, i) => msgHtml(m, shown[i - 1])).join("") : `<div class="sys">${ch.kind === "room" ? `Início de #${esc(chName(ch, curChan(ch)))} em ${esc(ch.name)}. As mensagens são cifradas: o servidor guarda o histórico (se o canal tiver) sem conseguir ler.` : `Conversa privada com ${esc(ch.name)}. Só vocês dois leem; se ${esc(ch.name)} estiver offline, a mensagem fica guardada (cifrada) até entrar.`}</div>`}</div>`;
     bindLog(v);
+    const jn = $("#jumpNew"); if (jn) { jn.hidden = true; jn.dataset.n = 0; }
     if (atBottom || true) v.scrollTop = v.scrollHeight;
   }
   function appendMsg(ch, m) {
     const v = $("#view"), log = $("#log");
     if (!log) return renderView();
     const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 120;
-    log.insertAdjacentHTML("beforeend", msgHtml(m));
+    const list = ch.kind === "room" ? ch.msgs.filter((x) => (x.chan || "main") === ch.cur) : ch.msgs;
+    const i = list.indexOf(m);
+    log.insertAdjacentHTML("beforeend", msgHtml(m, i > 0 ? list[i - 1] : null));
     bindLog(v);
     if (atBottom || m.mine) v.scrollTop = v.scrollHeight;
+    else if (!m.sys) { const j = $("#jumpNew"); if (j) { j.hidden = false; j.dataset.n = (+(j.dataset.n || 0) + 1); j.textContent = `↓ ${j.dataset.n} ${j.dataset.n === "1" ? "mensagem nova" : "mensagens novas"}`; } }
   }
   function bindLog(v) {
     v.querySelectorAll("[data-nick]").forEach((b) => b.onclick = () => personMenu(b.dataset.nick));
@@ -861,7 +902,7 @@
     const known = (room && room.members.get(nick)) || {};
     const head = (p) => {
       const color = AV.colorOf(p.nick || nick, p.c);
-      return `<div class="prof-banner" style="--c:${esc(color)}"></div>
+      return `<div class="prof-banner" style="--c:${esc(color)}">${p.bh ? `<img src="${esc(mediaUrl("banner", p.nick || nick, p.bh))}" alt="">` : ""}</div>
         <div class="prof-head">${avatar(p.a | 0, p.c || "", p.nick || nick)}<div class="grow"><h2 style="color:${esc(color)}">${esc(p.nick || nick)}${p.online ? '<span class="on-dot" title="online agora"></span>' : ""}</h2>
           <div class="prof-status">${p.status ? esc(p.status) : p.online ? "online" : '<span class="mute">offline</span>'}</div></div></div>`;
     };
@@ -903,7 +944,7 @@
       const box = $("#modalBox"), cur = box && box.querySelector(".prof");
       if (!cur || $("#modal").hidden) return;
       if (p.op === "error") { cur.insertAdjacentHTML("afterbegin", `<p class="err">${esc(p.msg)}</p>`); return; }
-      S.userTags[low(p.nick)] = p.t;
+      S.userTags[low(p.nick)] = p.t; notePhoto(p.nick, p.ph || "");
       closeFn = modal(`<div class="prof">${body(p)}</div>`, bind);
       if (!pk && !self) whois(nick).then((w) => { const fp = $("#modalBox .fp"); if (fp && w.pk) fp.textContent = C.fingerprint(C.ub64(w.pk)); });
     }).catch(() => {});
@@ -1223,6 +1264,11 @@
     const me = await ask({ op: "me" }, "me").catch(() => S.me || {});
     body.innerHTML = `<section class="set-card"><h3>Perfil <button class="btn sm" id="pfView">VER COMO OS OUTROS VEEM</button></h3>
       <div class="me-big" id="pfPrev"></div>
+      <div class="field">Foto de perfil <small class="mute">(no lugar do avatar; JPG, PNG ou WebP)</small>
+        <div class="row"><button class="btn" id="pfPhoto">ESCOLHER FOTO</button><button class="btn ghost" id="pfPhotoDel" ${me.ph ? "" : "hidden"}>TIRAR FOTO</button><input type="file" id="pfPhotoFile" accept="image/jpeg,image/png,image/webp" hidden></div></div>
+      <div class="field">Banner do perfil ${(S.perms || []).includes("banner") ? '<small class="mute">(imagem larga no topo do seu perfil)</small>' : '<small class="mute">(só para quem tem tag com essa permissão, como Tester)</small>'}
+        ${(S.perms || []).includes("banner") ? `<div class="pf-banner" id="pfBan">${me.bh ? `<img src="${esc(mediaUrl("banner", S.id.nick, me.bh))}" alt="">` : '<span class="mute small">sem banner</span>'}</div>
+        <div class="row"><button class="btn" id="pfBanBtn">ESCOLHER BANNER</button><button class="btn ghost" id="pfBanDel" ${me.bh ? "" : "hidden"}>TIRAR BANNER</button><input type="file" id="pfBanFile" accept="image/jpeg,image/png,image/webp" hidden></div>` : ""}</div>
       <label class="field">Status <small class="mute">(frase curta que aparece embaixo do nome)</small><input id="pfStatus" maxlength="60" placeholder="ex.: jogando, estudando, ausente..."></label>
       <label class="field">Sobre você <small class="mute" id="pfBioN"></small><textarea id="pfBio" maxlength="300" rows="4" placeholder="Conte um pouco sobre você. Aparece no seu perfil para quem clicar no seu nome."></textarea></label>
       <div class="field">Avatar<div class="avatars" id="sAv"></div></div><div class="field">Cor do nick<div class="colors" id="sCo"></div></div>
@@ -1240,10 +1286,49 @@
     const count = () => { $("#pfBioN", body).textContent = `(${bio.value.length}/300)`; };
     bio.oninput = count; count();
     $("#pfView", body).onclick = () => personMenu(S.id.nick);
+    const upload = async (kind, file) => {
+      try {
+        const data = file ? await shrinkImage(file, kind) : "";
+        const r = await ask({ op: "set_photo", kind, data }, "photo_set", 30000);
+        if (r.op === "error") throw new Error(r.msg);
+        if (kind === "photo") { notePhoto(S.id.nick, r.v); renderMe(); renderMembers(); renderView(); }
+        toast(file ? (kind === "photo" ? "Foto salva" : "Banner salvo") : (kind === "photo" ? "Foto removida" : "Banner removido"), "ok");
+        settingsProfile(body);
+      } catch (e) { toast(e.message, "err"); }
+    };
+    $("#pfPhoto", body).onclick = () => $("#pfPhotoFile", body).click();
+    $("#pfPhotoFile", body).onchange = (e) => { const fl = e.target.files[0]; if (fl) upload("photo", fl); };
+    $("#pfPhotoDel", body).onclick = () => upload("photo", null);
+    if ($("#pfBanBtn", body)) {
+      $("#pfBanBtn", body).onclick = () => $("#pfBanFile", body).click();
+      $("#pfBanFile", body).onchange = (e) => { const fl = e.target.files[0]; if (fl) upload("banner", fl); };
+      $("#pfBanDel", body).onclick = () => upload("banner", null);
+    }
     $("#sProf", body).onclick = async () => {
       try { const r = await ask({ op: "set_profile", a: prof.a, c: prof.c, bio: bio.value, status: stt.value }, "profile_set"); if (r.op === "error") throw new Error(r.msg); S.profile = prof; store.set("holo.profile", prof); S.net.profile = prof; renderMe(); toast("Perfil salvo", "ok"); }
       catch (e) { toast(e.message, "err"); }
     };
+  }
+  // reduz e recorta a imagem no aparelho: foto 256x256, banner 1200x400 (WebP, ou JPEG se o navegador não fizer WebP)
+  async function shrinkImage(file, kind) {
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) throw new Error("Escolha uma imagem JPG, PNG ou WebP");
+    if (file.size > 15e6) throw new Error("Imagem grande demais (máximo 15 MB)");
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("Não deu para abrir essa imagem")); i.src = url; });
+      const [W, H] = kind === "photo" ? [256, 256] : [1200, 400];
+      const r = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+      const sw = W / r, sh = H / r, sx = (img.naturalWidth - sw) / 2, sy = (img.naturalHeight - sh) / 2;
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const g = cv.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+      const max = kind === "photo" ? 110000 : 280000;
+      for (const q of [0.88, 0.8, 0.7, 0.6, 0.5, 0.4]) {
+        let b = await new Promise((ok) => cv.toBlob(ok, "image/webp", q));
+        if (!b || b.type !== "image/webp") b = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", q));
+        if (b && b.size <= max) { const buf = new Uint8Array(await b.arrayBuffer()); return C.b64(buf); }
+      }
+      throw new Error("Não deu para deixar a imagem pequena o bastante");
+    } finally { URL.revokeObjectURL(url); }
   }
   function settingsInvites(body) {
     body.innerHTML = `<section class="set-card"><h3>Convites</h3><p class="mute">Só entra quem recebe um convite de quem já tem conta. Cada convite vale para uma pessoa, por 7 dias.${S.admin ? "" : " Até 5 abertos ao mesmo tempo."}</p>
@@ -1563,7 +1648,26 @@
   function bindStatic() {
     const input = $("#input");
     $("#composer").onsubmit = (e) => { e.preventDefault(); const t = input.value; if (!t.trim()) return; send(t); input.value = ""; input.style.height = ""; };
-    input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); } };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); return; }
+      if (e.key === "Tab" && !e.shiftKey) {
+        // completa o nick de quem está na sala (ou da conversa privada)
+        const ch = S.chans.get(S.cur); if (!ch) return;
+        const pos = input.selectionStart, before = input.value.slice(0, pos);
+        const w = before.match(/(^|\s)(@?)([\w.-]{1,24})$/); if (!w) return;
+        const pool = ch.kind === "room" ? [...ch.members.keys()] : [ch.name];
+        const hit = pool.filter((n) => low(n) !== low(S.id.nick) && low(n).startsWith(low(w[3]))).sort()[0];
+        if (!hit) return;
+        e.preventDefault();
+        const start = pos - w[3].length - w[2].length;
+        const add = (w[2] || start === 0 ? "@" : "") + hit + (start === 0 ? ": " : " ");
+        input.value = input.value.slice(0, start) + add + input.value.slice(pos);
+        input.selectionStart = input.selectionEnd = start + add.length;
+      }
+    };
+    const view = $("#view"), jump = $("#jumpNew");
+    view.addEventListener("scroll", () => { if (!jump.hidden && view.scrollHeight - view.scrollTop - view.clientHeight < 60) { jump.hidden = true; jump.dataset.n = 0; } }, { passive: true });
+    jump.onclick = () => { view.scrollTo({ top: view.scrollHeight, behavior: "smooth" }); jump.hidden = true; jump.dataset.n = 0; };
     input.oninput = () => { input.style.height = ""; input.style.height = Math.min(160, input.scrollHeight) + "px"; };
     $("#navLobby").onclick = () => { select("lobby"); closeDrawers(); };
     $("#navAdmin").onclick = () => { select("admin"); closeDrawers(); };

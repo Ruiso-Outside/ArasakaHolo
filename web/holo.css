@@ -296,3 +296,22 @@ body.with-chanbar.with-members .app { grid-template-columns: 260px 230px 1fr 230
 .prof-facts .fp { font: 12px var(--mono); }
 .prof .row { margin-top: 16px; }
 .me-big small .gtag { margin-left: 0; }
+
+/* 2.4: fotos, banner, conversa mais fácil de ler */
+.av.photo { overflow: hidden; border-radius: 50%; background: var(--s2); }
+.av.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.prof-banner { position: relative; overflow: hidden; }
+.prof-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.prof-banner:has(img) { height: 130px; opacity: 1; }
+.pf-banner { height: 90px; border: 1px dashed var(--line2); display: grid; place-items: center; overflow: hidden; margin: 6px 0; background: var(--s2); }
+.pf-banner img { width: 100%; height: 100%; object-fit: cover; }
+.msg.cont { padding-top: 1px; padding-bottom: 1px; }
+.msg .side-time { width: 36px; flex: none; text-align: right; color: transparent; font: 10.5px var(--mono); padding-top: 3px; user-select: none; }
+.msg.cont:hover .side-time { color: var(--mute); }
+.msg:hover { background: rgba(255, 255, 255, .025); }
+.msg.mention { background: rgba(255, 194, 26, .07); box-shadow: inset 3px 0 0 #ffc21a; }
+.daysep { display: flex; align-items: center; gap: 12px; margin: 16px 8px 8px; color: var(--mute); font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; }
+.daysep::before, .daysep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.main { position: relative; }
+.jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 92px; z-index: 5; background: var(--red); color: #fff; border: 0; padding: 7px 16px; font-weight: 700; font-size: 12.5px; letter-spacing: .06em; cursor: pointer; box-shadow: 0 6px 22px rgba(0, 0, 0, .55); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+.jump:hover { background: var(--red2); }
