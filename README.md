@@ -1,137 +1,105 @@
 # ARASAKA HOLO
 
-Chat com tema Arasaka e **privacidade máxima**, com **call de voz** e **compartilhamento de tela**, para Linux e
-Windows.
+Chat em **salas abertas a quem chegar**, com o tema Arasaka. Tem:
+- salas públicas na lista e salas com senha;
+- mensagens privadas;
+- **calls de voz** e **compartilhamento de tela**.
 
-- **Não tem:** conta, login, e-mail, telefone ou senha de usuário.
-- **Seu nick:** um nick único, derivado do **MAC da sua placa de rede**. Você é sempre a mesma pessoa
-  naquele computador, mesmo se trocar a placa.
+Entra **só quem recebe convite** de alguém que já tem conta. A conta é **nick e senha**, e funciona em qualquer aparelho.
 
-## Como o nick eterno funciona
-
-```
-MAC da placa (nunca sai do seu PC)
-  └─ scrypt(MAC, sal do HOLO)            ← hash lento: dificulta descobrir o MAC a partir do nick
-       └─ palavra + palavra + 4 hex      ← ex.: KuroiRonin-7F3A
-```
-
-O nick é escolhido sempre do mesmo jeito: a placa **cabeada** tem prioridade, depois o endereço de
-fábrica. Endereços "aleatórios" de Wi-Fi e placas virtuais (VPN, VirtualBox, Hyper-V, Docker) são
-ignorados, porque mudam com o tempo. O MAC só decide o nick na **primeira vez**: depois vale a identidade salva,
-e uma chave existente nunca é sobrescrita (a anterior fica guardada como `identity-*.key` na mesma pasta).
-
-**Importante: o MAC não é segredo.** Ele aparece para qualquer um na mesma rede. Por isso o nick
-**não** funciona como senha. A posse do nick é provada por uma **chave Ed25519** gerada no seu
-computador:
-
-1. Na primeira conexão, o servidor vincula `nick → sua chave pública`, para sempre.
-2. Outro computador com o mesmo nick é **recusado**. Isso foi testado com um MAC idêntico e outra chave.
-3. **Faça backup da chave** em CONFIG > EXPORTAR CHAVE. O arquivo é protegido por uma senha que você cria
-   (Argon2id + XSalsa20-Poly1305), e o HOLO lembra de fazer o backup enquanto ele não existir. Em outro PC, ou
-   depois de reinstalar, importe a chave com a senha e o nick continua sendo seu.
-
-Para ver seu nick no terminal: `arasaka-holo --nick`.
-
-## O que é protegido
-
-| | |
-|---|---|
-| **Salas** | Chave = Argon2id(senha, nome da sala). O servidor recebe só um **hash** da chave como id: não sabe o nome nem a senha. Mensagens cifradas com XSalsa20-Poly1305 |
-| **Mensagens diretas** | Curve25519 + XSalsa20-Poly1305 (crypto_box): só o destinatário abre |
-| **Autenticidade** | Toda mensagem é **assinada** (Ed25519). O HOLO confere a assinatura com a chave registrada do nick e **fixa a chave localmente**. Se ela mudar depois, você recebe um aviso. Isso protege inclusive contra um servidor mal-intencionado |
-| **Contexto e repetição** | A assinatura inclui a sala (ou as duas chaves da conversa): ninguém consegue levar uma mensagem sua para outro lugar. Mensagens repetidas são ignoradas, e as com hora estranha aparecem marcadas |
-| **Login** | A assinatura do login inclui o endereço do servidor: um servidor mal-intencionado não consegue usá-la para entrar em outro com o seu nick |
-| **Calls e tela** | WebRTC par a par, cifrado com DTLS-SRTP. A impressão digital da conexão viaja numa mensagem direta assinada, então o servidor não consegue entrar no meio. Nada é gravado |
-| **Sem histórico** | Nada de conversa é guardado no seu disco. No servidor, só o que está em trânsito. Quem está offline não recebe |
-| **Autodestruição** | 30 s, 5 min ou 1 h, com contagem regressiva na mensagem. Quem apaga é o app de quem recebe: não impede um print ou um app modificado |
-| **PÂNICO** (`Ctrl+Shift+X`) | Sai da call e de todas as salas, fecha microfone e tela, limpa as conversas e a área de transferência e apaga as senhas de "Lembrar as salas". A memória do processo só é limpa de verdade ao fechar o app |
-| **Sem rastreio no app** | Sem telemetria e sem prévias automáticas de links. Nenhum dado do sistema no user-agent (por HTTP vai só um `ARASAKA-HOLO` fixo, igual para todos) |
-
-### O que o servidor sabe (e o que não sabe)
-
-| O servidor | |
-|---|---|
-| **Guarda em disco** | `nick → chave pública` e o mês do registro. No relay PHP também: sessões de quem está online e mensagens **cifradas** em trânsito, por segundos (no máximo cerca de 2 min) |
-| **Vê enquanto você está online** | seu nick, os **ids (hashes)** das salas em que você está, o nick do destinatário de uma mensagem direta, o tamanho e o horário dos pacotes |
-| **Nas calls** | vê que duas pessoas trocaram mensagens diretas. Áudio e vídeo não passam por ele |
-| **Nunca recebe** | o conteúdo das mensagens, nomes e senhas das salas, seu MAC |
-| **Logs** | não registra IPs nem conexões (os logs de acesso da hospedagem ficam no painel dela) |
-
-### Limites (leia)
-
-- **IP:** como em qualquer serviço de rede, o servidor recebe o seu IP no momento da conexão. O HOLO
-  não registra o IP, mas, para escondê-lo da rede, use VPN ou Tor.
-- **IP nas calls:** a call é direta, então quem está nela vê o seu IP, e o servidor STUN também. Para esconder,
-  ligue CONFIG > "Esconder meu IP" (precisa de TURN no servidor) ou use VPN. Seu IP só vai para quem já está na call.
-- **Calls e roteadores:** sem TURN, algumas redes (CGNAT, Wi-Fi de empresa) não conseguem se conectar direto.
-- **Eco:** não há cancelamento de eco. Use fone.
-- **Nick inventado:** o servidor não tem como conferir o MAC. Um cliente modificado pode registrar qualquer nick
-  **livre** (nunca um que já tem dono). O que prova quem é a pessoa é a impressão digital da chave.
-- **Salas sem senha:** são públicas. Quem souber o nome da sala consegue ler.
-- **Senhas fracas:** quem controla o servidor consegue testar senhas comuns contra o id da sala. Use o botão GERAR.
-- **Sigilo de mensagens passadas:** as chaves são fixas, então não há *forward secrecy*. Se alguém
-  roubar sua chave e tiver gravado o tráfego antigo, consegue abrir as mensagens diretas antigas. Para
-  conversas sensíveis, use autodestruição e guarde bem a chave.
-- **Primeiro contato:** confira a **impressão digital** da chave da outra pessoa por outro meio (ela
-  aparece no painel da direita).
-- **Quando o nick muda:**
-  - usando outro computador sem importar a chave;
-  - apagando a pasta de configuração.
-- **Auditoria:** a criptografia é a da libsodium, uma biblioteca auditada, mas o protocolo do HOLO em
-  si não passou por auditoria independente.
-
-## Instalar
-
-| Sistema | Como |
-|---|---|
-| **Windows** | extraia o `.zip` e dê dois cliques em **`install.bat`** |
-| **Linux** (só o chat) | `./install.sh` |
-| **Linux** (chat + servidor como serviço, porta 7077) | `./install.sh --servidor` |
-| **VPS** (só o servidor, sem interface) | `./install.sh --so-servidor` |
-
-## Servidor
-
-O servidor é um "relay cego": só repassa blobs cifrados. Por padrão o HOLO conecta na **rede oficial**, `https://piphin.online/`. Para usar outro servidor, troque em CONFIG > SERVIDOR. Escolha onde ele roda:
+Funciona em dois lugares, com a mesma tela:
 
 | Onde | Como |
 |---|---|
-| **Hospedagem compartilhada (Hostinger)** | Envie o conteúdo de `relay-php/` para o site. Passo a passo em [relay-php/LEIA-ME.md](relay-php/LEIA-ME.md) |
-| **Na sua rede local (LAN)** | Abra CONFIG > **INICIAR SERVIDOR** num dos PCs. Os outros usam `ws://IP-DESSE-PC:7077` |
-| **Pela internet** | Rode `arasaka-holo-server` numa VPS, ou no seu PC com a porta 7077 liberada no roteador. Os outros usam `ws://SEU-IP:7077` |
-| **Com TLS** (recomendado na internet) | `arasaka-holo-server --cert fullchain.pem --key privkey.pem`. Os clientes usam `wss://seu-dominio:7077`. Também funciona atrás de um proxy reverso (Caddy ou nginx) com WebSocket |
+| **No navegador** | `https://piphin.online/`, no PC ou no celular |
+| **Na Arasaka Central** | Explorar › **Arasaka Holo**. O site também tem o botão para baixar a Central |
 
-Opções do servidor: `--host`, `--port`, `--data` (pasta do diretório de nicks), `--motd` (mensagem de boas-vindas),
-`--public-host` (endereço público, se o proxy trocar o cabeçalho Host), `--no-legacy` (recusa o HOLO 1.1) e, para as
-calls, `--stun`, `--turn` e `--turn-secret`.
+## Como funciona
 
-**Ao atualizar da 1.1:** atualize o servidor **antes** dos clientes. O servidor novo aceita clientes antigos, mas o
-cliente novo recusa servidores antigos. As mensagens da 1.1 também são recusadas: todos precisam atualizar.
+- **Convites:** em Configurações › Convites, qualquer pessoa com conta gera um código ou um link (`…/#convite=CÓDIGO`).
+  - Cada convite vale para **uma pessoa** e por **7 dias**. Dá para ter até 5 abertos ao mesmo tempo, e quem convida aparece no painel.
+- **Conta:** nick de 2 a 24 letras ou números (pode usar `.`, `_` e `-`) e senha de pelo menos 8 caracteres. "Kuroi" e "kuroi" contam como o mesmo nick.
+  - **A senha nunca sai do aparelho.** Dela saem duas chaves (Argon2id): uma prova ao servidor que é você (ele guarda só um hash dela), e a outra abre a sua chave de conversa (Ed25519), que fica no servidor **cifrada**.
+  - Por isso você entra de qualquer aparelho, e o servidor continua sem ler nada. Se esquecer a senha, ninguém recupera, nem o administrador.
+  - "Lembrar neste aparelho" guarda a chave no navegador (ou no módulo) para entrar direto.
+- **Administradores:** os nicks definidos na configuração do servidor, mais quem eles promoverem. O item **Administração** da barra lateral tem:
+  - **Contas:** quem convidou quem, último acesso, desativar (a pessoa cai na hora), tornar administrador e apagar a conta (libera o nick).
+  - **Convites:** todos os convites, com cancelar.
+  - **Salas públicas:** tirar da lista e apagar o histórico.
+  - **Aviso para todos:** uma mensagem que aparece para quem estiver online e para quem entrar.
 
-## Usar
+  Ninguém lê as mensagens, nem o administrador.
+- **Dono da sala:** quem cria a sala é o dono e escolhe o **histórico**:
+  - sem histórico: só vê as mensagens quem está na sala na hora;
+  - guardar 1, 7 ou 30 dias;
+  - guardar sempre (as últimas 1000 mensagens).
 
-| Ação | Como |
+  O dono pode mudar o histórico depois, apagar o histórico guardado, tirar ou banir pessoas da sala e colocar ou tirar a sala da lista. Os administradores podem o mesmo em qualquer sala.
+- **Salas públicas:** aparecem na lista com o número de pessoas, o assunto e o dono.
+- **Salas com senha:** não aparecem na lista. Só quem souber o nome e a senha encontra e lê. Use o botão GERAR para ter uma senha forte.
+- **Mensagens privadas:** só os dois leem. Se a pessoa estiver offline, a mensagem fica guardada (cifrada) e chega quando ela entrar.
+- **Calls e tela:** CALL na sala (até 6 pessoas) ou LIGAR na privada.
+  - Volume de 0 a 200% por pessoa, lembrado nas próximas calls.
+  - Microfone com cancelamento de eco do próprio navegador.
+  - Tela em três qualidades.
+  - **Quem pode ligar** fica nas Configurações. O padrão é quem está nas suas salas ou já falou com você no privado.
+- **Autodestruição:** 30 s, 5 min ou 1 h. A mensagem some da tela e também do histórico do servidor.
+- **PÂNICO** (`Ctrl+Shift+X`): sai da call e de todas as salas e apaga as conversas e as salas salvas no aparelho.
+- **Atalhos:**
+  - `Ctrl+J` sala;
+  - `Ctrl+D` mensagem privada;
+  - `Ctrl+M` liga e desliga o microfone na call;
+  - `Enter` envia e `Shift+Enter` quebra a linha.
+- **Link direto para uma sala:** `https://piphin.online/#sala=Nome`.
+
+### O que é protegido
+
+| | |
 |---|---|
-| Entrar em sala | **+ em SALAS** (`Ctrl+J`): nome e senha opcional. Todos que usarem o mesmo nome e a mesma senha se encontram |
-| Mensagem direta | **+ em DIRETAS** (`Ctrl+D`) com o nick, ou duplo clique num nick da lista de online |
-| Enviar | `Enter` envia, `Shift+Enter` quebra a linha |
-| Autodestruição | escolha o tempo ao lado do campo de mensagem |
-| Call de voz | **CALL** (`Ctrl+K`) na conversa direta ou na sala (até 6 pessoas). `Ctrl+M` liga e desliga o microfone |
-| Volume | **SOM** durante a call (ou clique no nick): volume de 0 a 200% e silenciar por pessoa, volume geral e do seu microfone. O ajuste de cada pessoa vale só no seu PC, ela não fica sabendo, e é lembrado nas próximas calls |
-| Compartilhar tela | **TELA** durante a call: escolha o monitor e a qualidade. Os outros clicam em VER TELA (duplo clique: tela cheia) |
-| Não conecta | o motivo fica numa barra no topo. **DIAGNOSTICAR** testa cada passo e copia um relatório sem nick, IP ou chave |
-| Quem pode ligar | CONFIG > CALLS > RECEBER DE (padrão: só quem já conversou com você) |
+| **Mensagens** | Cifradas no seu aparelho antes de sair (libsodium). Nas salas, a chave vem do nome e da senha: o servidor recebe só um hash como id da sala. Nas privadas, só o destinatário abre |
+| **Histórico** | Nas salas com histórico, o servidor guarda as mensagens pelo tempo que o dono escolheu. Também guarda as privadas de quem está offline por até 7 dias. Tudo **cifrado**: ele não consegue ler |
+| **Senha** | Não sai do aparelho. Tentativas de senha e de convite têm limite (10 por nick e 40 por endereço a cada 15 min), e perguntar o "sal" de um nick não revela se ele tem conta |
+| **Quem mandou** | Toda mensagem é assinada. O HOLO confere se a chave que assinou é a registrada para aquele nick. Se não for, a mensagem aparece como **NICK FALSO** |
+| **Calls e tela** | Vão direto entre os participantes (WebRTC, DTLS-SRTP). O combinado da conexão viaja dentro das mensagens cifradas, então o servidor não entra no meio |
+| **Sem rastreio** | Sem conta, sem e-mail, sem telemetria e sem prévias automáticas de links. O servidor não grava IP |
 
-## Desinstalar
+### Limites
 
-| Sistema | Comando |
+- **Salas públicas e sem senha** são para conversa aberta: quem souber o nome entra e lê. O nome e o assunto das salas públicas aparecem na lista. Para algo reservado, use uma sala com senha ou uma privada.
+- **O servidor vê:** quem está online, em quais salas (pelo id), para quem vai cada mensagem privada, e o tamanho e a hora das mensagens.
+- **IP nas calls:** como em qualquer call direta, quem está nela vê o seu IP. Para esconder, ligue "Esconder meu IP" nas Configurações, o que exige um servidor TURN, ou use VPN.
+- **Senha fraca:** quem rouba os dados do servidor pode tentar adivinhar senhas fracas offline (Argon2id deixa isso lento, mas não impossível). Use uma senha boa.
+- **"Lembrar neste aparelho":** quem tiver acesso ao seu navegador entra na sua conta. Em aparelho dos outros, desmarque.
+- **Sem forward secrecy:** quem roubar sua chave e tiver gravado o tráfego antigo consegue ler as mensagens privadas antigas.
+- **Auditoria:** a criptografia é a da libsodium, que é auditada. O protocolo do HOLO não passou por auditoria independente.
+
+## Servidor
+
+O servidor (PHP, que também entrega o site) é mantido num repositório **privado**. Este repositório tem o que as
+pessoas usam: a tela do chat (`web/`, a mesma no site e na Central) e o módulo da Arasaka Central.
+
+## Desenvolvimento
+
+```bash
+node scripts/dev-module.js       # a tela no modo "módulo da Central" (http://127.0.0.1:5188/), ligada a um servidor HOLO 2
+node scripts/build.js            # dist/piphin-module-holo-X.zip
+node tests/compat_js.js make f.json && python tests/compat_py.py f.json && node tests/compat_js.js check f.json
+```
+
+**Versão:**
+- Mude `VERSION` em `web/js/app.js` e crie a tag `vX.Y.Z`. O GitHub monta o módulo e publica o Release, e a Central oferece a atualização sozinha.
+- O servidor precisa estar na mesma versão principal: atualize a hospedagem **antes**.
+
+## Estrutura
+
+| Caminho | O quê |
 |---|---|
-| Linux | `./uninstall.sh` |
-| Windows | `powershell -ExecutionPolicy Bypass -File uninstall.ps1` |
-
-A sua **chave é mantida** (`~/.config/arasaka-holo` ou `%APPDATA%\arasaka-holo`). Sem ela você perde o
-nick.
+| `web/` | A tela, a mesma no site e no módulo. `js/app.js` (interface), `js/crypto.js` (criptografia, no formato do app antigo), `js/blake2b.js`, `js/net.js` (conexão), `js/calls.js` (WebRTC), `js/avatars.js`, `vendor/sodium.js` (libsodium.js 0.8.4, gerado por `scripts/vendor-sodium.js`) |
+| `module/` | Módulo da Arasaka Central: `module.json` e `backend.js`, que leva as requisições, lê a chave do app antigo e escolhe a tela |
+| `tests/` | Compatibilidade da criptografia JS ↔ Python e os testes do app antigo |
+| `arasaka_holo/`, `install.*` | O app antigo em Python (1.x). Não recebe mais atualizações: o Holo agora é o site e o módulo |
 
 ---
 
-Arasaka é marca da CD PROJEKT RED, e a fonte cedge1 usa a licença FontStruct Non-Commercial. Este é
-um projeto pessoal de fã, sem fins comerciais.
+Arasaka é marca da CD PROJEKT RED, e a fonte cedge1 usa a licença FontStruct Non-Commercial. A libsodium.js usa a
+licença ISC. Este é um projeto pessoal de fã, sem fins comerciais.

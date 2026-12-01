@@ -1,0 +1,15 @@
+{
+  "id": "holo",
+  "name": "Arasaka Holo",
+  "version": "0.0.0",
+  "description": "Chat em salas, como um bate-papo aberto: salas públicas na lista, salas com senha, mensagens privadas, calls de voz e compartilhamento de tela. Entrada só com convite (nick e senha), o dono de cada sala escolhe se ela guarda histórico, e tudo é cifrado de ponta a ponta. O mesmo chat do site piphin.online.",
+  "main": "backend.js",
+  "ui": "web/index.html",
+  "icon": "icons/holo.png",
+  "accent": "#e3121f",
+  "minHub": "1.8.0",
+  "permissions": [
+    "screenCapture"
+  ],
+  "i18n": "self"
+}

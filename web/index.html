@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="ARASAKA HOLO: chat em salas, com mensagens cifradas de ponta a ponta, calls de voz e compartilhamento de tela. Direto no navegador ou na Arasaka Central.">
+  <meta name="theme-color" content="#050506">
+  <title>ARASAKA HOLO</title>
+  <link rel="icon" href="assets/arasaka-holo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="holo.css">
+</head>
+<body class="booting">
+  <!-- entrada: escolher nick, avatar e cor (e baixar a Central, no site) -->
+  <section id="gate" class="gate" hidden>
+    <div class="gate-grid">
+      <div class="hero">
+        <div class="brand-line"><img src="assets/arasaka-holo.svg" alt="" width="54" height="54"><div><small>ARASAKA // SECURE COMMS</small><h1>HOLO</h1></div></div>
+        <p class="lead">Salas de bate-papo abertas a quem chegar, conversas privadas, calls de voz e compartilhamento de tela.</p>
+        <ul class="perks">
+          <li><b>Só com convite.</b> Quem já está aqui convida quem chega: nada de contas falsas nem spam. Entre com nick e senha em qualquer aparelho.</li>
+          <li><b>Cifrado de ponta a ponta.</b> O dono de cada sala escolhe se ela guarda histórico. O servidor guarda cifrado: não consegue ler.</li>
+          <li><b>Salas públicas e privadas.</b> As públicas aparecem na lista; as com senha, só quem souber o nome e a senha encontra.</li>
+          <li><b>Calls e tela</b> direto entre os participantes, até 6 pessoas.</li>
+        </ul>
+        <div class="central" id="centralBox">
+          <div class="central-head"><img src="assets/arasaka.svg" alt="" width="34" height="34"><div><b>ARASAKA CENTRAL</b><span>O Holo e os outros apps Arasaka num lugar só, com atualização automática.</span></div></div>
+          <div class="dl" id="dl">
+            <a class="btn primary" id="dlMain" href="https://github.com/Ruiso-Outside/ArasakaCentral/releases/latest" target="_blank" rel="noopener">Baixar a Central</a>
+            <a class="btn ghost" id="dlOther" href="https://github.com/Ruiso-Outside/ArasakaCentral/releases/latest" target="_blank" rel="noopener">Outras versões</a>
+          </div>
+          <small id="dlInfo" class="mute">Windows 10/11 e Linux (x64). Depois de abrir, procure <b>Holo</b> em Explorar.</small>
+        </div>
+      </div>
+      <form class="card login" id="loginForm" autocomplete="on">
+        <div class="tabs" id="gateTabs"><button type="button" data-t="in" class="on">ENTRAR</button><button type="button" data-t="up">CRIAR CONTA</button></div>
+        <div id="known" hidden>
+          <div class="card-title">BEM-VINDO DE VOLTA</div>
+          <div class="me-big"><span class="av" id="knownAv"></span><div><b id="knownNick"></b><small>chave neste aparelho · <span id="knownFp"></span></small></div></div>
+          <button class="btn primary wide" type="button" id="goKnown">ENTRAR COMO <span id="knownNick2"></span></button>
+          <button class="link" type="button" id="switchNick">Entrar com outra conta</button>
+        </div>
+        <div id="paneIn">
+          <label class="field">Nick<input id="inNick" name="username" maxlength="24" autocomplete="username" spellcheck="false" autocapitalize="off"></label>
+          <label class="field">Senha<input id="inPass" name="password" type="password" autocomplete="current-password"></label>
+          <label class="check"><input type="checkbox" id="remember" checked> Lembrar neste aparelho</label>
+          <button class="btn primary wide" type="submit" id="inGo">ENTRAR</button>
+          <small class="hint">Não tem conta? Só com convite: peça para alguém que já usa o HOLO gerar um para você.</small>
+        </div>
+        <div id="paneUp" hidden>
+          <label class="field">Código do convite<input id="upInvite" maxlength="40" placeholder="ex.: ABCD-EFGH-JKLM" spellcheck="false" autocapitalize="characters" autocomplete="off"></label>
+          <label class="field">Nick<input id="upNick" name="username" maxlength="24" placeholder="ex.: Kuroi, ana.runner" autocomplete="username" spellcheck="false" autocapitalize="off"></label>
+          <div class="two"><label class="field">Senha<input id="upPass" type="password" autocomplete="new-password"></label><label class="field">Repita a senha<input id="upPass2" type="password" autocomplete="new-password"></label></div>
+          <div class="field">Avatar<div class="avatars" id="avPick"></div></div>
+          <div class="field">Cor do nick<div class="colors" id="colorPick"></div></div>
+          <button class="btn primary wide" type="submit" id="upGo">CRIAR CONTA</button>
+          <small class="hint">A senha nunca sai deste aparelho. Ela protege a sua chave de conversa: se esquecer, ninguém consegue recuperar (nem o administrador).</small>
+          <button class="link" type="button" id="importBtn">Tenho o Holo antigo ou um backup da chave (manter o nick)</button>
+          <button class="link" type="button" id="legacyBtn" hidden></button>
+        </div>
+        <div class="err" id="loginErr" hidden></div>
+        <small class="mute server-line">Servidor: <span id="serverName"></span> <button class="link inline" type="button" id="serverBtn" hidden>trocar</button></small>
+      </form>
+    </div>
+    <footer class="foot">Arasaka é marca da CD PROJEKT RED. Projeto pessoal de fã, sem fins comerciais. · <a href="?status" id="statusLink">status do servidor</a></footer>
+  </section>
+
+  <!-- o chat -->
+  <section id="app" class="app" hidden>
+    <aside class="side" id="side">
+      <div class="side-brand"><img src="assets/arasaka-holo.svg" alt="" width="30" height="30"><b>HOLO</b><span class="conn" id="conn" title="Conexão"></span></div>
+      <button class="nav-item" id="navLobby"><span class="ic">◈</span>Salas públicas <em id="onlineCount"></em></button>
+      <button class="nav-item" id="navAdmin" hidden><span class="ic">⚑</span>Administração</button>
+      <div class="side-title">MINHAS SALAS <button class="mini" id="newRoomBtn" title="Criar ou entrar numa sala (Ctrl+J)">+</button></div>
+      <div id="roomList" class="list"></div>
+      <div class="side-title">PRIVADAS <button class="mini" id="newDmBtn" title="Mensagem privada (Ctrl+D)">+</button></div>
+      <div id="dmList" class="list"></div>
+      <div class="me" id="meCard" title="Configurações"><span class="av" id="meAv"></span><div class="grow"><b id="meNick"></b><small id="meState">conectando...</small></div><span class="gear">⚙</span></div>
+    </aside>
+    <main class="main" id="main">
+      <header class="top" id="top"></header>
+      <div class="banner" id="banner" hidden></div>
+      <div class="callbar" id="callbar" hidden></div>
+      <div class="view" id="view"></div>
+      <form class="composer" id="composer" hidden>
+        <textarea id="input" rows="1" maxlength="4000" placeholder="Mensagem" spellcheck="true"></textarea>
+        <select id="ttl" title="Autodestruição">
+          <option value="0">∞</option><option value="30">30 s</option><option value="300">5 min</option><option value="3600">1 h</option>
+        </select>
+        <button class="btn primary" type="submit" title="Enviar (Enter)">ENVIAR</button>
+      </form>
+    </main>
+    <aside class="members" id="members" hidden></aside>
+    <div class="scrim" id="scrim" hidden></div>
+  </section>
+
+  <div class="modal" id="modal" hidden><div class="modal-box" id="modalBox"></div></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="boot" id="boot"><img src="assets/arasaka-holo.svg" alt="" width="72" height="72"><span>HOLO</span></div>
+
+  <script src="vendor/sodium.js"></script>
+  <script src="js/blake2b.js"></script>
+  <script src="js/crypto.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/avatars.js"></script>
+  <script src="js/calls.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

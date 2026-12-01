@@ -1,0 +1,9 @@
+{
+  "name": "arasaka-holo",
+  "private": true,
+  "description": "ARASAKA HOLO: chat em salas (site + módulo da Arasaka Central), cifrado de ponta a ponta",
+  "scripts": {
+    "dev:module": "node scripts/dev-module.js",
+    "build": "node scripts/build.js"
+  }
+}
