@@ -129,6 +129,12 @@
     return S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), ub64(keyB64));
   }
 
+  // ---------------------------------------------------------------- 2.7: bytes com uma chave dada (emojis da sala, cópia das privadas)
+  function sealKeyed(key, bytes) { const n = S.randombytes_buf(24); return b64(concat(n, S.crypto_secretbox_easy(bytes, n, key))); }
+  function openKeyed(key, blob) { try { const b = ub64(blob); return S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), key); } catch { return null; } }
+  // chave da cópia das privadas: sai da chave de conversa (só quem tem a conta abre)
+  const syncKey = (id) => S.crypto_generichash(32, concat(enc.encode("holo-sync-v1|"), id.seed));
+
   // ---------------------------------------------------------------- conta (nick e senha)
   // A senha nunca sai do aparelho: Argon2id(senha, sal da conta) -> 64 bytes. Os 32 primeiros provam a senha ao
   // servidor (ele guarda só um hash deles); os 32 últimos fecham a chave de conversa (seed), que fica no servidor
@@ -180,6 +186,6 @@
   function concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; }
 
   root.HoloCrypto = { ready, validNick, NICK_RE, MAX_TEXT, POW_BITS, b64, ub64, newSeed, identityFromSeed, fingerprint, exportKey, importKey, needsPassword,
-    newMsgId, sealFile, openFile, roomKey, roomId, sealRoom, openRoom, sealName, openName, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
+    newMsgId, sealFile, openFile, sealKeyed, openKeyed, syncKey, roomKey, roomId, sealRoom, openRoom, sealName, openName, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
     accountKeys, newSalt, sealSeed, openSeed, normInvite, registerSignature, recoverSignature };
 })(typeof self !== "undefined" ? self : globalThis);

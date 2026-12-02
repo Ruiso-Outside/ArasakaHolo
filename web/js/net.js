@@ -62,7 +62,7 @@
       if (!(bits >= 0 && bits <= 24)) throw new Error("o servidor pediu uma prova de trabalho fora do normal");
       if (hello.min_client && verLess(this.version, hello.min_client) && !(hello.min_at && hello.now < hello.min_at)) { const e = new Error("Saiu uma versão nova do Holo e esta ficou desatualizada. Atualize para continuar."); e.code = "old_client"; throw e; }
       const id = this.identity;
-      const auth = (pow) => ({ op: "auth", v: 2, cv: this.version, challenge: hello.challenge, nick: id.nick, pk: id.pkB64, pow, sig: C().authSignature(id, hello.challenge, this.host), avatar: this.profile.a | 0, color: this.profile.c || "" });
+      const auth = (pow) => ({ op: "auth", v: 2, cv: this.version, did: this.did || "", dev: this.dev || "", challenge: hello.challenge, nick: id.nick, pk: id.pkB64, pow, sig: C().authSignature(id, hello.challenge, this.host), avatar: this.profile.a | 0, color: this.profile.c || "" });
       let r;
       if (this.registered) r = await this.transport(auth(-1));
       if (!r || (r.op === "error" && r.code === "pow")) {
@@ -96,7 +96,7 @@
           try { await Promise.race([p1, p2]); } finally { this.gen++; if (this.wake) this.wake(); }
         } catch (e) {
           if (!this.running) break;
-          if (["nick_taken", "bad_auth", "bad_nick", "disabled", "key_changed", "old_client"].includes(e.code)) { this.running = false; this.onState("refused", { text: e.message, code: e.code }); break; }
+          if (["nick_taken", "bad_auth", "bad_nick", "disabled", "key_changed", "old_client", "revoked"].includes(e.code)) { this.running = false; this.onState("refused", { text: e.message, code: e.code }); break; }
           this.onState("offline", { text: e.message, retry: delay });
           await sleep(delay);
           delay = Math.min(delay * 2, 30000);
@@ -105,8 +105,8 @@
     }
     dispatch(r) {
       if (r && r.op === "error" && r.code === "session") { const e = new Error("sessão expirada"); e.session = true; throw e; }
-      if (r && r.op === "error" && r.code === "disabled") { const e = new Error(r.msg); e.code = "disabled"; throw e; }
-      for (const ev of (r && r.events) || []) if (ev && typeof ev === "object") { if (ev.op === "joined") this.fresh.delete(ev.room); if (ev.op === "kicked") this.rooms.delete(ev.room); if (ev.op === "error" && ev.code === "banned") this.rooms.delete(ev.room); if (ev.op === "error" && ev.code === "disabled") { const e = new Error(ev.msg); e.code = "disabled"; throw e; } this.onEvent(ev); }
+      if (r && r.op === "error" && (r.code === "disabled" || r.code === "revoked")) { const e = new Error(r.msg); e.code = r.code; throw e; }
+      for (const ev of (r && r.events) || []) if (ev && typeof ev === "object") { if (ev.op === "joined") this.fresh.delete(ev.room); if (ev.op === "kicked") this.rooms.delete(ev.room); if (ev.op === "error" && ev.code === "banned") this.rooms.delete(ev.room); if (ev.op === "error" && (ev.code === "disabled" || ev.code === "revoked")) { const e = new Error(ev.msg); e.code = ev.code; throw e; } this.onEvent(ev); }
     }
     async poller(gen) {
       let fails = 0;
@@ -117,7 +117,7 @@
           if (this.gen !== gen) break;
           this.dispatch(r);
         } catch (e) {
-          if (e.session || e.code === "disabled" || ++fails >= 3) throw e;
+          if (e.session || e.code === "disabled" || e.code === "revoked" || ++fails >= 3) throw e;
           await sleep(1000 * fails);
         }
       }

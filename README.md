@@ -64,6 +64,21 @@ Funciona em dois lugares, com a mesma tela:
 - **Menções:** escreva `@` e escolha a pessoa. Quem é mencionado vê a mensagem destacada, um `@` na lista de salas e um aviso.
 - **Status:** clique na bolinha ao lado do seu avatar: online, ausente ou não perturbe (sem som e sem notificação), mais um recado curto. Depois de 10 min sem mexer, fica "ausente" sozinho.
 - **Busca:** 🔍 no topo ou `Ctrl+F`. Procura nas mensagens que estão no aparelho (o servidor não consegue ler, então não busca por você).
+- **Fixar mensagens:** 📌 na mensagem (quem pode escrever em canal de avisos). As fixadas ficam no 📌 do topo do canal.
+- **Tópicos:** 🧵 na mensagem abre uma conversa paralela; no canal aparece só "💬 N respostas".
+- **Enquetes:** 📊 (ou no menu do 😀). Uma ou várias escolhas, com o resultado na hora.
+- **Mensagem de voz:** 🎤 grava até 2 min; vai cifrada como os arquivos.
+- **Lida:** na privada, "entregue" vira "lida" (dá para desligar em Configurações › Privacidade).
+- **Silenciar sala:** ⚙ da sala › Silenciar (sem som e sem notificação; menção a você continua avisando).
+- **Link de convite:** ⚙ da sala › COPIAR LINK DE CONVITE. Se a sala tem senha, o link leva a senha.
+- **Moderação com tempo:** no perfil de alguém na sala: SILENCIAR (10 min a 7 dias) e banir por 1 h, 1 dia, 7 dias ou para sempre.
+- **Calls:** destaque de quem está falando, câmera, supressão de ruído/eco/ganho e "apertar para falar" (tecla à escolha) em Configurações › Avisos e calls.
+- **Aparelhos:** Configurações › Aparelhos mostra onde a conta entrou e desconecta um aparelho (ele esquece a chave).
+- **Cópia das privadas entre aparelhos:** Configurações › Privacidade. Fica no servidor cifrada com a chave da conta.
+- **Bloquear:** no perfil da pessoa. Não chegam privadas, calls nem pedidos dela; nas salas, as mensagens dela ficam escondidas.
+- **Temas:** Configurações › Aparência (Arasaka, Militech, Netrunner, alto contraste).
+- **Emojis da sala:** ⚙ da sala › Emojis (dono). Use `:nome:` ou o 😀. Nome e imagem vão cifrados com a chave da sala.
+- **GIFs:** a chave do GIPHY pode ser colada em Administração › GIFs (sem mexer em arquivo).
 - **Aviso no celular/PC com o Holo fechado:** em Configurações › Avisos (só no site). Chega "mensagem privada nova", sem o texto. No iPhone, adicione o site à Tela de Início primeiro.
 - **PÂNICO** (`Ctrl+Shift+X`): sai da call e de todas as salas e apaga as conversas e as salas salvas no aparelho.
 - **Atalhos:**

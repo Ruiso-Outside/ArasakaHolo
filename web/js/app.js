@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.6.0";
+  const VERSION = "2.7.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -41,6 +41,22 @@
     replyTo: null, editing: null, pres: "on", autoAway: false, lastAct: Date.now(), vapid: "", search: "", fileUrls: new Map(), fileMeta: new Map(), typingSent: 0,
   };
   if (S.settings.typing === undefined) S.settings.typing = true;
+  if (S.settings.receipts === undefined) S.settings.receipts = true;
+  S.settings.muted = S.settings.muted || {};
+  S.blocked = new Set();
+  S.thread = null;
+  // aparência: tema escolhido (vale antes de entrar também)
+  const THEMES = { arasaka: "Arasaka (vermelho)", militech: "Militech (azul)", netrunner: "Netrunner (verde)", contraste: "Alto contraste" };
+  document.documentElement.dataset.theme = THEMES[S.settings.theme] ? S.settings.theme : "arasaka";
+  // este aparelho: um id próprio (para poder ser desconectado da conta) e um nome legível
+  let DID = store.get("holo.did", "");
+  if (!/^[0-9a-f]{16,32}$/.test(DID)) { DID = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join(""); store.set("holo.did", DID); }
+  const DEV = MODULE ? "Arasaka Central" : (() => {
+    const u = navigator.userAgent;
+    const b = /Edg\//.test(u) ? "Edge" : /OPR\//.test(u) ? "Opera" : /Firefox\//.test(u) ? "Firefox" : /Chrome\//.test(u) ? "Chrome" : /Safari\//.test(u) ? "Safari" : "navegador";
+    const o = /Android/.test(u) ? "Android" : /iPhone|iPad/.test(u) ? "iPhone/iPad" : /Windows/.test(u) ? "Windows" : /Mac OS/.test(u) ? "Mac" : /Linux/.test(u) ? "Linux" : "";
+    return `Site · ${b}${o ? " no " + o : ""}`;
+  })();
   const saveSettings = () => store.set("holo.settings", S.settings);
   const savePins = () => store.set("holo.pins", S.keys);
 
@@ -104,6 +120,7 @@
     store.set("holo.dms", list.map((c) => ({ nick: c.name, pk: c.pk })));
     const log = {}; for (const c of list) log[low(c.name)] = c.msgs.filter((m) => !m.sys && !m.exp).slice(-200);
     store.set("holo.dmlog", log);
+    syncSoon();
   }
   function roomChannel(name, pw, pub) {
     const key = C.roomKey(name, pw), rid = C.roomId(key), cid = "r:" + rid;
@@ -128,19 +145,20 @@
     if (m.ttl) m.exp = (m.ts * 1000 || Date.now()) + m.ttl * 1000;
     const here = ch.kind !== "room" || (m.chan || "main") === ch.cur;
     if (ch.cid !== S.cur || document.hidden || !here) {
-      if (!m.sys && !m.mine && !m.hist) {
+      if (!m.sys && !m.mine && !m.hist && !m.blk) {
         if (ch.kind === "room") ch.cunread[m.chan || "main"] = (ch.cunread[m.chan || "main"] || 0) + 1;
-        ch.unread++; notify(ch.kind === "dm" ? `${m.n} (privada)` : `${m.n} em ${ch.name}`, preview(m));
+        ch.unread++; if (!isMuted(ch) || mentionsMe(m)) notify(ch.kind === "dm" ? `${m.n} (privada)` : `${m.n} em ${ch.name}`, preview(m));
       }
     }
-    if (!m.hist && mentionsMe(m)) {
+    if (!m.hist && !m.blk && mentionsMe(m)) {
       if (ch.cid !== S.cur || !here) { toast(`${m.n} mencionou você em ${ch.kind === "room" ? ch.name : "privado"}`, "ok"); ch.ment = (ch.ment || 0) + 1; }
       if (document.hidden) notify(`${m.n} mencionou você`, preview(m));
     }
     if (ch.typing) ch.typing.delete(m.n);
     if (ch.kind === "dm" && !m.sys) saveDms();
     setTitle();
-    if (ch.cid === S.cur && here) appendMsg(ch, m); else { renderLists(); if (ch.cid === S.cur) renderChanbar(); }
+    if (m.th) { threadReply(ch, m); if (ch.cid !== S.cur || !here) renderLists(); }
+    else if (ch.cid === S.cur && here) appendMsg(ch, m); else { renderLists(); if (ch.cid === S.cur) renderChanbar(); }
   }
   const sys = (ch, text) => addMsg(ch, { sys: true, t: text, at: Date.now() });
   const preview = (m) => (m.t || (m.f ? "📎 " + m.f.nm : "")).slice(0, 120);
@@ -152,7 +170,7 @@
   function findMsg(ch, id) { if (!id) return null; for (let i = ch.msgs.length - 1; i >= 0; i--) if (ch.msgs[i].id === id && !ch.msgs[i].sys) return ch.msgs[i]; return null; }
   const cleanRe = (x) => x && x.re && typeof x.re === "object" && typeof x.re.id === "string" ? { id: x.re.id.slice(0, 64), n: String(x.re.n || "").slice(0, 40), t: String(x.re.t || "").slice(0, 140) } : null;
   const cleanFile = (x) => x && x.f && typeof x.f === "object" && /^[0-9a-f]{32}$/.test(String(x.f.id)) && typeof x.f.k === "string" && x.f.k.length < 80
-    ? { id: x.f.id, k: x.f.k, nm: String(x.f.nm || "arquivo").slice(0, 120), ty: String(x.f.ty || "").slice(0, 80), sz: Math.max(0, x.f.sz | 0), w: Math.max(0, x.f.w | 0), h: Math.max(0, x.f.h | 0) } : null;
+    ? { id: x.f.id, k: x.f.k, nm: String(x.f.nm || "arquivo").slice(0, 120), ty: String(x.f.ty || "").slice(0, 80), sz: Math.max(0, x.f.sz | 0), w: Math.max(0, x.f.w | 0), h: Math.max(0, x.f.h | 0), du: Math.max(0, Math.min(600, x.f.du | 0)) } : null;
   function applyX(ch, b, o) {
     const x = b.x;
     if (x.ty) { if (!o.mine && !o.hist) setTyping(ch, b.n, o.chan); return true; }
@@ -168,14 +186,34 @@
       }
       return true;
     }
+    if (x.vote && typeof x.vote === "object") {
+      const m = findMsg(ch, String(x.vote.id || ""));
+      if (m && m.poll && !m.deleted && Array.isArray(x.vote.c)) {
+        let c = [...new Set(x.vote.c.map((i) => i | 0).filter((i) => i >= 0 && i < m.poll.o.length))];
+        if (!m.poll.m) c = c.slice(0, 1);
+        m.votes = m.votes || {};
+        for (const k of Object.keys(m.votes)) if (low(k) === low(b.n)) delete m.votes[k];
+        if (c.length) m.votes[b.n] = c;
+        msgChanged(ch, m);
+      }
+      return true;
+    }
+    if (typeof x.rd === "string") {     // "lida": a outra pessoa viu até a minha mensagem x.rd
+      if (ch.kind === "dm" && !o.mine) {
+        const i = ch.msgs.findIndex((m) => m.id === x.rd && m.mine);
+        if (i >= 0) { let any = false; for (let j = 0; j <= i; j++) { const m = ch.msgs[j]; if (m.mine && !m.sys && m.status !== "lida") { m.status = "lida"; any = true; } } if (any) { saveDms(); if (ch.cid === S.cur) renderView(); } }
+      }
+      return true;
+    }
     if (typeof x.ed === "string") { const m = findMsg(ch, x.ed); if (m && m.k === b.k && !m.deleted) { m.t = String(b.t || ""); m.edited = true; msgChanged(ch, m); } return true; }
     if (typeof x.del === "string") { const m = findMsg(ch, x.del); if (m && m.k === b.k) { Object.assign(m, { deleted: true, t: "", f: null, re: null, rx: null }); msgChanged(ch, m); } return true; }
     return false;
   }
-  const shownMsgs = (ch) => ch.kind === "room" ? ch.msgs.filter((x) => (x.chan || "main") === ch.cur) : ch.msgs;
+  const shownMsgs = (ch) => ch.kind === "room" ? ch.msgs.filter((x) => (x.chan || "main") === ch.cur && !x.th) : ch.msgs.filter((x) => !x.th);
   function msgChanged(ch, m) {
     if (ch.kind === "dm") saveDms();
-    if (ch.cid !== S.cur || (ch.kind === "room" && (m.chan || "main") !== ch.cur)) return;
+    if (S.thread && S.thread.ch === ch && (m.th === S.thread.id || m.id === S.thread.id)) renderThread();
+    if (ch.cid !== S.cur || (ch.kind === "room" && (m.chan || "main") !== ch.cur) || m.th) return;
     const el = document.querySelector(`#log [data-id="${CSS.escape(m.id)}"]`);
     if (!el || S.search) return;
     const list = shownMsgs(ch), i = list.indexOf(m);
@@ -280,6 +318,10 @@
   const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
   function fileHtml(f) {
     S.fileMeta.set(f.id, f);
+    if (/^audio\//.test(f.ty)) {
+      const u = S.fileUrls.get(f.id);
+      return `<div class="faudio" data-faud="${esc(f.id)}">${u ? `<audio controls preload="metadata" src="${esc(u)}"></audio>` : `<button type="button" class="btn sm" data-play="${esc(f.id)}">▶ OUVIR${f.du ? ` · ${Math.floor(f.du / 60)}:${String(f.du % 60).padStart(2, "0")}` : ""}</button>`}</div>`;
+    }
     if (IMG_RE.test(f.ty)) {
       const u = S.fileUrls.get(f.id);
       return `<div class="fimg" data-fid="${esc(f.id)}" style="${f.w && f.h ? `aspect-ratio:${f.w | 0}/${f.h | 0};` : ""}">${u ? `<img src="${esc(u)}" alt="${esc(f.nm)}">` : '<span class="mute small">carregando imagem…</span>'}</div>`;
@@ -298,15 +340,15 @@
     }
     return fileLoads.get(f.id);
   }
-  function loadImages() {
-    document.querySelectorAll("#log .fimg[data-fid]:not([data-busy])").forEach((el) => {
+  function loadImages(root) {
+    (root || document).querySelectorAll(".fimg[data-fid]:not([data-busy])").forEach((el) => {
       const id = el.dataset.fid;
       if (S.fileUrls.has(id)) { if (!el.querySelector("img")) el.innerHTML = `<img src="${esc(S.fileUrls.get(id))}" alt="">`; return; }
       const f = S.fileMeta.get(id); if (!f || !S.net || !S.net.token) return;
       el.dataset.busy = 1;
       fetchFile(f).then((bytes) => {
         S.fileUrls.set(id, URL.createObjectURL(new Blob([bytes], { type: f.ty })));
-        document.querySelectorAll(`#log .fimg[data-fid="${id}"]`).forEach((x) => { x.innerHTML = `<img src="${esc(S.fileUrls.get(id))}" alt="${esc(f.nm)}">`; });
+        document.querySelectorAll(`.fimg[data-fid="${id}"]`).forEach((x) => { x.innerHTML = `<img src="${esc(S.fileUrls.get(id))}" alt="${esc(f.nm)}">`; });
       }).catch((e) => { el.innerHTML = `<span class="mute small">imagem indisponível: ${esc(e.message)}</span>`; });
     });
   }
@@ -333,7 +375,7 @@
     }
     return null;
   }
-  async function sendFile(file) {
+  async function sendFile(file, meta = {}) {
     const ch = S.chans.get(S.cur);
     if (!ch || !S.net || !S.net.token) return toast("Sem conexão com o servidor", "err");
     if (ch.kind === "room") { const c = curChan(ch); if (c.ro && !can(ch, "announce")) return toast("Canal só de leitura: você não tem cargo para escrever aqui", "err"); }
@@ -356,7 +398,8 @@
       if (!r || r.op === "error") throw new Error((r && r.msg) || "o servidor recusou o arquivo");
       const input = $("#input"), cap = input.value; input.value = ""; input.style.height = "";
       if (IMG_RE.test(ty)) S.fileUrls.set(r.id, URL.createObjectURL(new Blob([bytes], { type: ty })));
-      send(cap, { id: r.id, k: sealed.key, nm, ty, sz: bytes.length, w, h });
+      if (/^audio\//.test(ty)) S.fileUrls.set(r.id, URL.createObjectURL(new Blob([bytes], { type: ty })));
+      send(cap, { id: r.id, k: sealed.key, nm, ty, sz: bytes.length, w, h, ...(meta.du ? { du: meta.du } : {}) });
     } catch (e) { toast(e.message, "err"); }
     finally { fb.disabled = false; fb.classList.remove("busy"); }
   }
@@ -399,6 +442,250 @@
     el.innerHTML = `<span class="grow">⬆ Saiu o Holo <b>${esc(S.updMin)}</b>. Atualize: esta versão para de funcionar em <b>${min} min</b>.</span><button class="btn sm primary" id="updGo">${MODULE ? "COMO ATUALIZAR" : "ATUALIZAR AGORA"}</button>`;
     el.hidden = false; document.body.classList.add("upd");
     $("#updGo").onclick = () => MODULE ? modal(`<h2>Atualizar o Holo</h2><p>Na <b>Arasaka Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> no Arasaka Holo. Depois, abra o Holo de novo.</p><div class="row end"><button class="btn" data-close>Ok</button></div>`) : location.reload();
+  }
+
+  // ------------------------------------------------------------------ 2.7
+  const isMuted = (ch) => !!(ch && ch.kind === "room" && S.settings.muted[ch.rid]);
+  const cleanTh = (ch, x) => x && typeof x.th === "string" && x.th.length <= 64 && findMsg(ch, x.th) ? x.th : null;
+  const cleanPoll = (x) => {
+    const p = x && x.poll;
+    if (!p || typeof p !== "object" || !Array.isArray(p.o)) return null;
+    const o = p.o.map((t) => String(t || "").slice(0, 80)).filter(Boolean).slice(0, 10);
+    return o.length >= 2 ? { q: String(p.q || "").slice(0, 200), o, m: !!p.m } : null;
+  };
+  // lida: aviso (sem guardar) para a outra pessoa de até onde eu vi
+  function sendRead(ch) {
+    if (!ch || ch.kind !== "dm" || !S.settings.receipts || document.hidden || !S.net || !ch.pk) return;
+    const last = ch.msgs.filter((m) => !m.mine && !m.sys && m.id && !String(m.id).startsWith("me")).at(-1);
+    if (!last || ch.readSent === last.id) return;
+    ch.readSent = last.id;
+    sendRaw(ch, "", 0, { rd: last.id }, { live: true });
+  }
+  // fixadas
+  const pinsOf = (ch, chan) => ch && ch.kind === "room" ? (st(ch).pins || []).filter((p) => !chan || (p.chan || "main") === chan) : [];
+  const isPinned = (ch, m) => pinsOf(ch).some((p) => p.id === m.id && (p.chan || "main") === (m.chan || "main"));
+  async function pinMsg(ch, m, on) {
+    const blob = on ? C.sealRoom(ch.key, S.id, (m.t || "").slice(0, 2000), 0, { p: m.p || {}, x: { pin: { n: m.n, at: m.at, f: m.f ? { nm: m.f.nm, ty: m.f.ty } : undefined } } }, m.chan || "main") : "";
+    const rr = await ask({ op: "room_pin", room: ch.rid, chan: m.chan || "main", id: m.id, blob, on }, "room_done");
+    if (rr.op === "error") return toast(rr.msg, "err");
+    toast(on ? "Mensagem fixada 📌" : "Mensagem desafixada", "ok");
+  }
+  function pinsDialog(ch) {
+    const list = pinsOf(ch, ch.cur).slice().reverse();
+    modal(`<h2>📌 Fixadas em #${esc(chName(ch, curChan(ch)))}</h2><div class="pins">${list.map((pn) => {
+      const b = C.openRoom(ch.key, pn.b, pn.chan || "main"), pp = b && b.x && b.x.pin || {};
+      return `<div class="pin"><div class="row"><b>${esc(pp.n || "?")}</b><span class="mute small">${pp.at ? esc(new Date(pp.at).toLocaleString("pt-BR")) : ""} · fixada por ${esc(pn.by)}</span><span class="grow"></span>
+        <button class="btn sm" data-go="${esc(pn.id)}">IR</button>${can(ch, "announce") ? `<button class="btn sm ghost" data-unpin="${esc(pn.id)}">DESAFIXAR</button>` : ""}</div>
+        <div class="text">${b ? textHtml(b.t, ch) + (pp.f ? ` <span class="mute">📎 ${esc(pp.f.nm || "")}</span>` : "") : '<span class="mute">não deu para abrir</span>'}</div></div>`; }).join("") || '<p class="mute">Nada fixado neste canal ainda. Passe o mouse numa mensagem e clique em 📌.</p>'}</div>
+      <div class="row end"><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
+      box.querySelectorAll("[data-go]").forEach((x) => x.onclick = () => { close(); scrollToMsg(x.dataset.go); });
+      box.querySelectorAll("[data-unpin]").forEach((x) => x.onclick = async () => { const rr = await ask({ op: "room_pin", room: ch.rid, chan: ch.cur, id: x.dataset.unpin, on: false }, "room_done"); if (rr.op === "error") return toast(rr.msg, "err"); close(); pinsDialog(ch); });
+    }, { wide: true });
+  }
+  // tópicos: respostas que ficam num painel próprio, sem encher o canal
+  function threadReply(ch, m) {
+    const root = findMsg(ch, m.th); if (!root) return;
+    root.replies = (root.replies || 0) + 1; root.lastReply = m.at;
+    msgChanged(ch, root);
+    if (S.thread && S.thread.ch === ch && S.thread.id === m.th) renderThread();
+  }
+  function openThread(ch, m) {
+    S.thread = { ch, id: m.id };
+    modal(`<h2>🧵 Tópico</h2><div class="thr-log" id="thrLog"></div>
+      <form class="thr-form" id="thrForm"><textarea id="thrIn" rows="2" maxlength="4000" placeholder="Responder no tópico"></textarea><button class="btn primary" type="submit">ENVIAR</button></form>`, (box) => {
+      const inp = $("#thrIn", box);
+      $("#thrForm", box).onsubmit = (e) => { e.preventDefault(); const t = inp.value; if (!t.trim()) return; inp.value = ""; sendThread(ch, m, t); };
+      inp.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#thrForm", box).requestSubmit(); } };
+      renderThread();
+    }, { wide: true, onClose: () => { S.thread = null; } });
+  }
+  function renderThread() {
+    const t = S.thread, el = $("#thrLog"); if (!t || !el) return;
+    const root = findMsg(t.ch, t.id); if (!root) return;
+    const list = [root, ...t.ch.msgs.filter((x) => x.th === t.id)];
+    el.innerHTML = list.map((x, i) => msgHtml(x, i ? list[i - 1] : null, true)).join("") + (list.length === 1 ? '<p class="mute small">Ninguém respondeu ainda.</p>' : "");
+    el.querySelectorAll(".thr").forEach((x) => x.remove());
+    bindLog(el); loadImages(el);
+    el.scrollTop = el.scrollHeight;
+  }
+  function sendThread(ch, root, text) {
+    if (ch.kind === "room") { const c = st(ch).channels.find((x) => x.id === (root.chan || "main")); if (c && c.ro && !can(ch, "announce")) return toast("Canal só de leitura", "err"); }
+    const rr = sendRaw(ch, text, 0, { th: root.id }, { chan: root.chan || "main" });
+    if (rr && ch.kind === "dm") addMsg(ch, { id: rr.id, n: S.id.nick, k: S.id.pkB64, t: text, ts: Math.floor(Date.now() / 1000), ttl: 0, p: rr.p, mine: true, at: Date.now(), trust: "ok", ref: rr.ref, status: "enviando", th: root.id });
+  }
+  // enquetes
+  function pollHtml(m) {
+    const votes = m.votes || {}, tot = Object.keys(votes).length;
+    const mine = (Object.entries(votes).find(([k]) => low(k) === low(S.id.nick)) || [null, []])[1];
+    const count = m.poll.o.map((_, i) => Object.values(votes).filter((v) => v.includes(i)).length);
+    const who = m.poll.o.map((_, i) => Object.entries(votes).filter(([, v]) => v.includes(i)).map(([k]) => k));
+    return `<div class="poll"><div class="poll-q">📊 ${esc(m.poll.q || m.t)}</div>${m.poll.o.map((o, i) => { const pc = tot ? Math.round(count[i] * 100 / tot) : 0;
+      return `<button type="button" class="poll-o ${mine.includes(i) ? "me" : ""}" data-vote="${i}" title="${esc(who[i].join(", ") || "ninguém ainda")}"><span class="poll-bar" style="width:${pc}%"></span><span class="poll-t">${mine.includes(i) ? "✔ " : ""}${esc(o)}</span><span class="poll-n">${count[i]} · ${pc}%</span></button>`; }).join("")}
+      <div class="mute small">${tot} ${tot === 1 ? "voto" : "votos"}${m.poll.m ? " · pode escolher mais de uma" : ""} · clique para votar ou tirar o voto</div></div>`;
+  }
+  function vote(ch, m, i) {
+    const cur = (Object.entries(m.votes || {}).find(([k]) => low(k) === low(S.id.nick)) || [null, []])[1];
+    const c = m.poll.m ? (cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i]) : (cur.includes(i) ? [] : [i]);
+    act(ch, m, { vote: { id: m.id, c } });
+  }
+  function pollDialog() {
+    const ch = S.chans.get(S.cur); if (!ch) return;
+    modal(`<h2>📊 Nova enquete</h2><label class="field">Pergunta<input id="pq" maxlength="200" placeholder="Que horas a gente joga?"></label>
+      <div id="pos">${[0, 1, 2].map((i) => `<label class="field">Opção ${i + 1}<input class="po" maxlength="80"></label>`).join("")}</div>
+      <div class="row"><button class="btn sm" id="padd">+ OPÇÃO</button><label class="check"><input type="checkbox" id="pm"> Pode escolher mais de uma</label></div>
+      <div class="row end"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="pgo">CRIAR</button></div>`, (box, close) => {
+      $("#padd", box).onclick = () => { const n = box.querySelectorAll(".po").length; if (n >= 10) return; $("#pos", box).insertAdjacentHTML("beforeend", `<label class="field">Opção ${n + 1}<input class="po" maxlength="80"></label>`); };
+      $("#pgo", box).onclick = () => {
+        const q = $("#pq", box).value.trim(), o = [...box.querySelectorAll(".po")].map((x) => x.value.trim()).filter(Boolean);
+        if (!q || o.length < 2) return toast("Escreva a pergunta e pelo menos 2 opções", "err");
+        const ch2 = S.chans.get(S.cur); if (!ch2) return;
+        if (ch2.kind === "room") { const c = curChan(ch2); if (c.ro && !can(ch2, "announce")) return toast("Canal só de leitura", "err"); }
+        const poll = { q, o, m: $("#pm", box).checked };
+        const rr = sendRaw(ch2, q, 0, { poll });
+        if (rr && ch2.kind === "dm") addMsg(ch2, { id: rr.id, n: S.id.nick, k: S.id.pkB64, t: q, ts: Math.floor(Date.now() / 1000), ttl: 0, p: rr.p, mine: true, at: Date.now(), trust: "ok", ref: rr.ref, status: "enviando", poll });
+        close();
+      };
+    });
+  }
+  // mensagem de voz
+  let rec = null;
+  async function recToggle() {
+    if (rec) return recStop(true);
+    const ch = S.chans.get(S.cur); if (!ch) return;
+    if (!window.MediaRecorder) return toast("Este navegador não grava áudio", "err");
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { return toast(micError(e), "err"); }
+    const type = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) || "";
+    const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : {});
+    const chunks = [];
+    rec = { mr, stream, chunks, at: Date.now(), send: true, timer: setInterval(recTick, 250), max: setTimeout(() => recStop(true), 120000) };
+    mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    mr.onstop = () => {
+      const r0 = rec; rec = null; clearInterval(r0.timer); clearTimeout(r0.max); stream.getTracks().forEach((t) => t.stop()); renderRec();
+      if (!r0.send || !chunks.length) return;
+      const ty = (mr.mimeType || "audio/webm").split(";")[0];
+      const du = Math.round((Date.now() - r0.at) / 1000);
+      if (du < 1) return toast("Áudio curto demais", "err");
+      const file = new File(chunks, `audio-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${ty.includes("mp4") ? "m4a" : ty.includes("ogg") ? "ogg" : "webm"}`, { type: ty });
+      sendFile(file, { du }).catch((e) => toast(e.message, "err"));
+    };
+    mr.start(500);
+    renderRec();
+  }
+  function recStop(send) { if (!rec) return; rec.send = send; try { rec.mr.stop(); } catch {} }
+  function recTick() { const el = $("#recT"); if (el && rec) { const s2 = Math.floor((Date.now() - rec.at) / 1000); el.textContent = `${Math.floor(s2 / 60)}:${String(s2 % 60).padStart(2, "0")}`; } }
+  function renderRec() {
+    const b = $("#recBar"), mic = $("#micBtn");
+    mic.classList.toggle("rec", !!rec);
+    mic.title = rec ? "Enviar o áudio" : "Gravar mensagem de voz (até 2 min)";
+    b.hidden = !rec;
+    if (rec) { b.innerHTML = `<span class="live">●</span><span class="grow">Gravando… <b id="recT">0:00</b> <span class="mute">(até 2 min)</span></span><button class="btn sm" type="button" id="recX">CANCELAR</button><button class="btn sm primary" type="button" id="recGo">ENVIAR</button>`; $("#recX").onclick = () => recStop(false); $("#recGo").onclick = () => recStop(true); }
+  }
+  // emojis próprios da sala: nome e imagem cifrados com a chave da sala
+  const EMO_RE = /:([a-z0-9_]{2,24}):/g;
+  async function loadEmojis(ch) {
+    if (!ch || ch.kind !== "room") return;
+    const ev = st(ch).ev | 0;
+    if (ch.emojiEv === ev) return;
+    ch.emojiEv = ev;
+    if (!st(ch).emoji_n) { ch.emojis = new Map(); return; }
+    const rr = await ask({ op: "room_emojis", room: ch.rid }, "room_emojis");
+    const map = new Map();
+    for (const e of (rr && rr.list) || []) {
+      const name = C.openName(ch.key, e.n), bytes = C.openKeyed(ch.key, e.d);
+      if (!/^[a-z0-9_]{2,24}$/.test(name) || !bytes) continue;
+      const ty = bytes[0] === 0x89 ? "image/png" : bytes[0] === 0xff ? "image/jpeg" : bytes[0] === 0x47 ? "image/gif" : "image/webp";
+      map.set(name, { id: e.id, url: `data:${ty};base64,${C.b64(bytes)}` });
+    }
+    ch.emojis = map;
+    if (ch.cid === S.cur) renderView();
+  }
+  const emoHtml = (html, ch) => ch && ch.emojis && ch.emojis.size ? html.replace(EMO_RE, (all, n) => { const e = ch.emojis.get(n); return e ? `<img class="emo" src="${e.url}" alt=":${n}:" title=":${n}:">` : all; }) : html;
+  function emojiPick() {
+    const ch = S.chans.get(S.cur); if (!ch) return;
+    document.querySelectorAll(".rxpop").forEach((x) => x.remove());
+    const pop = document.createElement("div"); pop.className = "rxpop emopop";
+    const mine = ch.emojis ? [...ch.emojis] : [];
+    pop.innerHTML = REACTS.map((e) => `<button type="button" data-ins="${e}">${e}</button>`).join("") + mine.map(([n, e]) => `<button type="button" data-ins=":${n}:" title=":${n}:"><img class="emo" src="${e.url}" alt=":${n}:"></button>`).join("")
+      + '<button type="button" data-poll="1" title="Criar enquete">📊</button>'
+      + (ch.kind === "room" && can(ch, "room") ? '<button type="button" data-addemo="1" title="Adicionar emoji da sala">＋</button>' : "");
+    document.body.appendChild(pop);
+    const rc = $("#emoBtn").getBoundingClientRect();
+    pop.style.top = Math.max(8, rc.top - pop.offsetHeight - 6) + "px";
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, rc.left)) + "px";
+    pop.querySelectorAll("[data-ins]").forEach((x) => x.onclick = () => { const i = $("#input"), pos = i.selectionStart ?? i.value.length; i.value = i.value.slice(0, pos) + x.dataset.ins + " " + i.value.slice(pos); i.focus(); i.selectionStart = i.selectionEnd = pos + x.dataset.ins.length + 1; pop.remove(); });
+    pop.querySelector("[data-poll]").onclick = () => { pop.remove(); pollDialog(); };
+    const ad = pop.querySelector("[data-addemo]"); if (ad) ad.onclick = () => { pop.remove(); roomSettings(ch, "emojis"); };
+    setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!pop.contains(ev.target) && ev.target.id !== "emoBtn") { pop.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+  }
+  async function addEmoji(ch, file, name) {
+    if (!/^[a-z0-9_]{2,24}$/.test(name)) throw new Error("Nome: 2 a 24 letras minúsculas, números ou _");
+    const img = await loadImg(file);
+    const cv = document.createElement("canvas"); cv.width = cv.height = 96;
+    const k = Math.min(96 / img.naturalWidth, 96 / img.naturalHeight);
+    const w = img.naturalWidth * k, h = img.naturalHeight * k;
+    cv.getContext("2d").drawImage(img, (96 - w) / 2, (96 - h) / 2, w, h);
+    let blob = await new Promise((res) => cv.toBlob(res, "image/webp", 0.85));
+    if (!blob || blob.type !== "image/webp") blob = await new Promise((res) => cv.toBlob(res, "image/png"));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (bytes.length > 19000) throw new Error("Imagem complicada demais para emoji: tente uma mais simples");
+    const rr = await ask({ op: "room_emoji", room: ch.rid, id: C.newMsgId(), n: C.sealName(ch.key, name), d: C.sealKeyed(ch.key, bytes), on: true }, "room_done");
+    if (rr.op === "error") throw new Error(rr.msg);
+  }
+  // cópia das privadas entre aparelhos (cifrada com a chave da conta)
+  let syncTimer = 0, syncing = false;
+  function syncSoon() { if (!S.settings.sync || !S.net) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 15000); }
+  async function syncPush() {
+    if (!S.settings.sync || !S.net || !S.net.token || syncing) return;
+    const dms = store.get("holo.dms", []), log = store.get("holo.dmlog", {});
+    const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, dms, log }));
+    const rr = await transport({ op: "sync_put", token: S.net.token, data: C.sealKeyed(C.syncKey(S.id), bytes) }, 60000).catch((e) => ({ op: "error", msg: e.message }));
+    if (rr.op === "error") toast("Cópia das privadas: " + rr.msg, "err");
+  }
+  async function syncPull() {
+    if (!S.settings.sync || !S.net || !S.net.token) return;
+    syncing = true;
+    try {
+      const rr = await transport({ op: "sync_get", token: S.net.token }, 60000);
+      if (!rr || rr.op !== "sync" || !rr.data) return;
+      const bytes = C.openKeyed(C.syncKey(S.id), rr.data); if (!bytes) return;
+      const d = JSON.parse(new TextDecoder().decode(bytes));
+      let added = 0;
+      for (const x of d.dms || []) {
+        if (!x || !x.nick || S.blocked.has(low(x.nick))) continue;
+        const ch = dmChannel(x.nick, x.pk || "");
+        const have = new Set(ch.msgs.map((m) => m.id));
+        for (const m of (d.log || {})[low(x.nick)] || []) if (m && m.id && !have.has(m.id)) { ch.msgs.push(m); added++; }
+        ch.msgs.sort((a, b) => (a.at || 0) - (b.at || 0));
+      }
+      if (added) { saveDms(); renderLists(); if (S.chans.get(S.cur) && S.chans.get(S.cur).kind === "dm") renderView(); toast(`${added} mensagens privadas copiadas de outro aparelho`, "ok"); }
+    } catch {} finally { syncing = false; }
+  }
+  // bloquear
+  async function setBlock(nick, on) {
+    const rr = await ask({ op: "block", nick, on }, "blocked");
+    if (rr.op === "error") return toast(rr.msg, "err");
+    S.blocked = new Set((rr.list || []).map(low)); S.blockedList = rr.list || [];
+    for (const ch of S.chans.values()) for (const m of ch.msgs) if (low(m.n || "") === low(nick)) m.blk = on;
+    toast(on ? `${nick} bloqueado: você não recebe mais mensagens, calls nem pedidos dessa pessoa` : `${nick} desbloqueado`, "ok");
+    renderView(); refreshFriends();
+  }
+  // moderação com tempo
+  function muteDialog(room, nick) {
+    modal(`<h2>Silenciar ${esc(nick)}</h2><p class="mute">A pessoa continua lendo a sala, mas não consegue escrever.</p>
+      <div class="row">${[[10, "10 min"], [60, "1 hora"], [1440, "1 dia"], [10080, "7 dias"]].map(([m, t]) => `<button class="btn" data-m="${m}">${t}</button>`).join("")}<button class="btn ghost" data-m="0">TIRAR O SILÊNCIO</button></div>
+      <div class="row end"><button class="btn" data-close>Cancelar</button></div>`, (box, close) => {
+      box.querySelectorAll("[data-m]").forEach((b) => b.onclick = async () => { const rr = await ask({ op: "room_mute", room: room.rid, nick, mins: +b.dataset.m }, "room_done"); close(); if (rr.op === "error") toast(rr.msg, "err"); else toast(+b.dataset.m ? `${nick} silenciado` : `${nick} pode escrever de novo`, "ok"); });
+    });
+  }
+  const mutedUntil = (ch, nick) => { if (!ch || ch.kind !== "room") return 0; const u = (st(ch).mutes || {})[low(nick)]; return u && u.until * 1000 > Date.now() ? u.until * 1000 : 0; };
+  // quem está falando na call: atualiza só as classes, rápido
+  function updateTalk() {
+    const c = calls.active(); if (!c) return;
+    const me = document.querySelector("#callbar .peer.me"); if (me) me.classList.toggle("talk", c.level > 0.04 && !c.muted && (!c.ptt || c.talking));
+    document.querySelectorAll("#callbar [data-peer]").forEach((el) => { const p = c.peers.get(el.dataset.peer); el.classList.toggle("talk", !!p && p.level > 0.04); });
+    document.querySelectorAll("#chanbar .vm[data-vn]").forEach((el) => { const n = el.dataset.vn; const lv = low(n) === low(S.id.nick) ? (c.muted || (c.ptt && !c.talking) ? 0 : c.level) : ((c.peers.get(n) || {}).level || 0); el.classList.toggle("talk", lv > 0.04); });
   }
 
   // notificação no celular/PC mesmo com o Holo fechado (Web Push sem conteúdo: só "chegou mensagem privada")
@@ -474,6 +761,8 @@
         S.perms = ev.perms || []; S.myTags = ev.tags || []; S.tagDefs = ev.tag_defs || S.tagDefs; notePhoto(ev.nick, ev.ph || ""); S.gif = ev.gif || null; $("#gifBtn").hidden = !S.gif; setTimeout(refreshFriends, 300);
         $("#navAdmin").hidden = !S.admin;
         S.pres = ev.pr || "on"; S.vapid = ev.vapid || ""; versionCheck(ev);
+        S.blocked = new Set((ev.blocked || []).map(low)); S.blockedList = ev.blocked || [];
+        setTimeout(syncPull, 1500);
         if (pushOk() && store.get("holo.push", false)) pushSet(true).catch(() => {});
         setTimeout(checkAccount, 500);
         if (ev.motd && ev.motd !== store.get("holo.motdSeen", "")) showBanner(`<span>📢 ${esc(ev.motd)}</span>`, "info"), store.set("holo.motdSeen", ev.motd);
@@ -501,6 +790,8 @@
         const ch = byRid(ev.room); if (!ch) return;
         ch.struct = ev.structure;
         ch.settings = { owner: ev.structure.owner, history: ev.structure.history, bans: ev.structure.bans || [] };
+        loadEmojis(ch);
+        if (ev.muted && low(ev.muted) === low(S.id.nick)) toast(ev.mins ? `Você foi silenciado em ${ch.name} por ${ev.mins >= 1440 ? Math.round(ev.mins / 1440) + " dia(s)" : ev.mins >= 60 ? Math.round(ev.mins / 60) + " h" : ev.mins + " min"}` : `Você pode escrever de novo em ${ch.name}`, ev.mins ? "err" : "ok");
         if (ev.kicked) sys(ch, `${ev.by} ${ev.ban ? "baniu" : "tirou"} ${ev.kicked} da sala`);
         else if (ev.cleared) { const c = st(ch).channels.find((x) => x.id === ev.chan); addMsg(ch, { sys: true, chan: ev.chan === "*" ? ch.cur : ev.chan, t: `${ev.by} apagou o histórico guardado ${ev.chan === "*" ? "de todos os canais" : c ? "de #" + chName(ch, c) : ""}`, at: Date.now() }); }
         const cur = st(ch).channels.find((c) => c.id === ch.cur);
@@ -558,6 +849,7 @@
         const first = !ch.loaded;
         ch.settings = ev.settings || { owner: "", history: "off", bans: [] };
         ch.struct = ev.structure || ch.struct;
+        loadEmojis(ch);
         ch.voice = ev.voice || {};
         ch.manager = !!ev.manager;
         const mainC = st(ch).channels.find((c) => c.id === "main") || { history: ch.settings.history };
@@ -587,10 +879,12 @@
       }
       case "whois": return onWhois(ev);
       case "presence_set": S.pres = ev.pr || "on"; renderMe(); return;
+      case "gif_cfg": S.gif = ev.gif || null; $("#gifBtn").hidden = !S.gif; return;
       case "file_gone": return;
       case "error":
         if (ev.code === "offline") { const ch = S.chans.get("d:" + low(ev.to || "")); if (ch && !calls.active()) sys(ch, `${ev.to} está offline.`); return; }
         if (ev.code === "rate") return toast("Devagar: muitas mensagens seguidas", "err");
+        if (ev.code === "muted") return toast(ev.until ? `Você está silenciado nesta sala até ${fmtTime(ev.until * 1000)}` : ev.msg, "err");
         if (ev.code === "banned") { const ch = byRid(ev.room); if (ch) { S.chans.delete(ch.cid); saveRooms(); if (S.cur === ch.cid) select("lobby"); else renderLists(); } return toast("Você foi banido dessa sala", "err"); }
         return toast(ev.msg || "erro do servidor", "err");
     }
@@ -601,10 +895,11 @@
     const mine = b.k === S.id.pkB64;
     if (b.d) { if (!hist && !mine && b.d.call) calls.onSignal(b.n, b.d, ch.rid); return; }
     if (b.x && (mine || trust(b.n, b.k) !== "bad") && applyX(ch, b, { hist, chan, mine })) return;
+    if (!mine && S.blocked.has(low(b.n)) && b.x && b.x.ty) return;
     if (hist && b.ttl && Date.now() / 1000 - b.ts > b.ttl) return;
     const f = cleanFile(b.x);
     if (!b.t && !f) return;
-    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, chan, re: cleanRe(b.x), f, at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
+    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, chan, re: cleanRe(b.x), f, th: cleanTh(ch, b.x), poll: cleanPoll(b.x), blk: !mine && S.blocked.has(low(b.n)), at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
   }
   function handleDm(ev) {
     const b = C.openDm(S.id, ev.from_pk, ev.blob);
@@ -614,12 +909,14 @@
     if (!pin) { S.keys[low(ev.from)] = ev.from_pk; savePins(); }
     if (!S.replay.fresh(b)) return;   // depois da chave: a mensagem que esperou a confirmação da chave nova não conta como repetida
     if (b.d) { if (b.d.call) calls.onSignal(ev.from, b.d, null); return; }
-    if (b.x && (b.x.ty || b.x.rx || b.x.ed || b.x.del)) { const ch0 = S.chans.get("d:" + low(ev.from)); if (ch0) applyX(ch0, b, { hist: !!ev.stored, chan: "main", mine: false }); return; }
+    if (S.blocked.has(low(ev.from))) return;
+    if (b.x && (b.x.ty || b.x.rx || b.x.ed || b.x.del || b.x.vote || b.x.rd)) { const ch0 = S.chans.get("d:" + low(ev.from)); if (ch0) applyX(ch0, b, { hist: !!ev.stored, chan: "main", mine: false }); return; }
     const f = cleanFile(b.x);
     if (!b.t && !f) return;
     const ch = dmChannel(ev.from, ev.from_pk);
-    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, re: cleanRe(b.x), f, at: ev.stored ? b.ts * 1000 : Date.now(), trust: "ok", stored: !!ev.stored, late: !ev.stored && !C.Replay.onTime(b) });
+    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, re: cleanRe(b.x), f, th: cleanTh(ch, b.x), poll: cleanPoll(b.x), at: ev.stored ? b.ts * 1000 : Date.now(), trust: "ok", stored: !!ev.stored, late: !ev.stored && !C.Replay.onTime(b) });
     renderLists();
+    if (ch.cid === S.cur) sendRead(ch);
   }
 
   // ------------------------------------------------------------------ ações
@@ -810,7 +1107,7 @@
       <div class="side-title">CANAIS DE VOZ ${can(ch, "channels") ? '<button class="mini" data-newchan="voice" title="Criar canal de voz">+</button>' : ""}</div>
       ${voices.map((c) => { const inIt = a && a.kind === "room" && a.target === ch.rid && a.chan === c.id; const people = (ch.voice[c.id] || []);
         return `<button class="item chan voice ${inIt ? "active" : ""}" data-chan="${esc(c.id)}" title="${inIt ? "Você está aqui" : "Entrar na voz"}"><span class="ic">🔊</span><span class="grow">${esc(chName(ch, c))}</span>${people.length ? `<small>${people.length}</small>` : ""}</button>
-        ${people.length ? `<div class="vmembers">${people.map((n) => { const p = ch.members.get(n) || {}; const peer = inIt && a.peers.get(n); return `<div class="vm ${peer && peer.level > 0.04 ? "talk" : ""}">${avatar(p.a, p.c, n)}<span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}</span></div>`; }).join("")}</div>` : ""}`; }).join("") || '<p class="empty-s">Nenhum canal de voz</p>'}
+        ${people.length ? `<div class="vmembers">${people.map((n) => { const p = ch.members.get(n) || {}; const peer = inIt && a.peers.get(n); return `<div class="vm ${peer && peer.level > 0.04 ? "talk" : ""}" data-vn="${esc(n)}">${avatar(p.a, p.c, n)}<span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}</span></div>`; }).join("")}</div>` : ""}`; }).join("") || '<p class="empty-s">Nenhum canal de voz</p>'}
       ${a && a.kind === "room" && a.target === ch.rid ? `<div class="vnow"><span class="live">●</span><span class="grow">Na voz: <b>${esc(chName(ch, s.channels.find((c) => c.id === a.chan) || { id: a.chan, type: "voice" }))}</b></span><button class="btn sm danger" id="vLeave">SAIR</button></div>` : ""}`;
     el.querySelectorAll("[data-chan]").forEach((b) => b.onclick = () => { selectChan(ch, b.dataset.chan); el.classList.remove("open"); $("#scrim").hidden = true; });
     el.querySelectorAll("[data-newchan]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); chanDialog(ch, null, b.dataset.newchan); });
@@ -822,8 +1119,8 @@
   const HIST_OPTS = `<option value="off">Sem histórico</option><option value="1d">Guardar 1 dia</option><option value="7d">Guardar 7 dias</option><option value="30d">Guardar 30 dias</option><option value="forever">Guardar sempre (últimas 1000)</option>`;
   function roomSettings(ch, tab) {
     const s = st(ch);
-    const tabs = [["geral", "Geral"], ["canais", "Canais"], ["cargos", "Cargos"], ["membros", "Membros"], ["banidos", "Banidos"]].filter(([k]) =>
-      k === "geral" || (k === "canais" && can(ch, "channels")) || (k === "cargos" && can(ch, "roles")) || (k === "membros" && ["roles", "kick", "ban"].some((p) => can(ch, p))) || (k === "banidos" && can(ch, "ban")));
+    const tabs = [["geral", "Geral"], ["canais", "Canais"], ["cargos", "Cargos"], ["membros", "Membros"], ["banidos", "Banidos"], ["emojis", "Emojis"]].filter(([k]) =>
+      k === "geral" || k === "emojis" || (k === "canais" && can(ch, "channels")) || (k === "cargos" && can(ch, "roles")) || (k === "membros" && ["roles", "kick", "ban"].some((p) => can(ch, p))) || (k === "banidos" && can(ch, "ban")));
     tab = tab || "geral";
     S.rsOpen = { ch, tab };
     const listed = ch.pub || S.rooms.some((r) => low(r.name) === low(ch.name));
@@ -833,14 +1130,32 @@
       $("#leave", box).onclick = () => { close(); leaveRoom(ch); };
       const body = $("#rsBody", box);
       const err = (r) => { if (r && r.op === "error") { toast(r.msg, "err"); return true; } return false; };
+      if (tab === "emojis") {
+        const list = ch.emojis ? [...ch.emojis] : [];
+        body.innerHTML = `<p class="mute">Emojis desta sala: escreva <code>:nome:</code> na mensagem ou use o botão 😀. O nome e a imagem vão cifrados com a chave da sala.</p>
+          <div class="emo-grid">${list.map(([n, e]) => `<div class="emo-it"><img class="emo big" src="${e.url}" alt=":${esc(n)}:"><code>:${esc(n)}:</code>${can(ch, "room") ? `<button class="mini" data-delemo="${esc(e.id)}" title="Apagar">✕</button>` : ""}</div>`).join("") || '<p class="mute small">Nenhum emoji ainda.</p>'}</div>
+          ${can(ch, "room") ? `<div class="row"><input id="emoName" maxlength="24" placeholder="nome (ex.: kekw)" spellcheck="false" autocapitalize="off"><input type="file" id="emoFile" accept="image/png,image/jpeg,image/webp,image/gif"><button class="btn primary" id="emoAdd">ADICIONAR</button></div><p class="mute small">A imagem é reduzida para 96×96. Até 60 emojis por sala.</p>` : ""}`;
+        body.querySelectorAll("[data-delemo]").forEach((b) => b.onclick = async () => { if (err(await ask({ op: "room_emoji", room: ch.rid, id: b.dataset.delemo, on: false }, "room_done"))) return; ch.emojiEv = -1; await loadEmojis(ch); roomSettings(ch, "emojis"); });
+        const ea = $("#emoAdd", body);
+        if (ea) ea.onclick = async () => { const f = $("#emoFile", body).files[0]; if (!f) return toast("Escolha uma imagem", "err"); ea.disabled = true; try { await addEmoji(ch, f, $("#emoName", body).value.trim().toLowerCase()); ch.emojiEv = -1; await loadEmojis(ch); toast("Emoji adicionado", "ok"); roomSettings(ch, "emojis"); } catch (e) { toast(e.message, "err"); ea.disabled = false; } };
+        return;
+      }
       if (tab === "geral") {
         const pubOk = (S.perms || []).includes("public_rooms") && can(ch, "room") && !ch.pw;
-        body.innerHTML = `<p class="mute">${ch.pw ? "Sala com senha: só quem souber o nome e a senha encontra." : listed ? "Sala pública: aparece na lista." : "Sala sem senha fora da lista."} Dono: <b>${esc(s.owner)}</b>. Você: <b>${roomPerms(ch).length === RPERMS.length ? "pode tudo aqui" : roomPerms(ch).map((p) => RPERM_NAMES[p]).join(", ") || "membro"}</b>.</p>
+        body.innerHTML = `<label class="check"><input type="checkbox" id="muteChk" ${isMuted(ch) ? "checked" : ""}> 🔕 Silenciar esta sala neste aparelho (sem som e sem notificação; menções a você continuam avisando)</label>
+          <div class="row"><button class="btn sm" id="invLink">COPIAR LINK DE CONVITE</button><span class="mute small">${ch.pw ? "O link leva a senha da sala: mande só para quem pode entrar." : "Quem abrir o link entra direto na sala."}</span></div>
+          <p class="mute">${ch.pw ? "Sala com senha: só quem souber o nome e a senha encontra." : listed ? "Sala pública: aparece na lista." : "Sala sem senha fora da lista."} Dono: <b>${esc(s.owner)}</b>. Você: <b>${roomPerms(ch).length === RPERMS.length ? "pode tudo aqui" : roomPerms(ch).map((p) => RPERM_NAMES[p]).join(", ") || "membro"}</b>.</p>
           ${can(ch, "room") && !ch.pw ? `<label class="field">Assunto (aparece na lista)<input id="topic" maxlength="140" value="${esc(ch.topic)}"></label>` : ""}
           ${pubOk ? `<label class="check"><input type="checkbox" id="pubChk" ${listed ? "checked" : ""}> Mostrar na lista de salas públicas</label>` : (!ch.pw && can(ch, "room") ? '<p class="mute small">Colocar na lista pública: só quem tem tag com a permissão de salas públicas.</p>' : "")}
           ${can(ch, "history") ? `<label class="field">Histórico padrão (canais novos e o #geral)<select id="hist">${HIST_OPTS}</select></label><div class="row"><button class="btn danger" id="clearAll">APAGAR O HISTÓRICO DE TODOS OS CANAIS</button></div>` : ""}
           ${can(ch, "room") || can(ch, "history") ? '<div class="row end"><button class="btn primary" id="save">SALVAR</button></div>' : ""}`;
         const h = $("#hist", body); if (h) h.value = s.history || "off";
+        $("#muteChk", body).onchange = (e) => { if (e.target.checked) S.settings.muted[ch.rid] = true; else delete S.settings.muted[ch.rid]; saveSettings(); renderLists(); };
+        $("#invLink", body).onclick = async () => {
+          const base = MODULE ? SERVER : location.origin + "/";
+          const url = `${base}#sala=${encodeURIComponent(ch.name)}${ch.pw ? "&senha=" + encodeURIComponent(ch.pw) : ""}`;
+          try { await navigator.clipboard.writeText(url); toast("Link copiado", "ok"); } catch { prompt("Copie o link:", url); }
+        };
         const ca = $("#clearAll", body); if (ca) ca.onclick = async () => { if (!confirm("Apagar as mensagens guardadas de todos os canais desta sala?")) return; if (!err(await ask({ op: "room_clear", room: ch.rid, chan: "*" }, "room_done"))) toast("Histórico apagado", "ok"); };
         const sv = $("#save", body);
         if (sv) sv.onclick = async () => {
@@ -1077,7 +1392,7 @@
 
   // ------------------------------------------------------------------ 2.5: GIFs (GIPHY)
   const GIF_RE = /^https:\/\/(media\d*|i)\.giphy\.com\/media\/[A-Za-z0-9_./-]+\.(gif|webp)(\?[A-Za-z0-9=&._-]*)?$/;
-  const textHtml = (t) => { const u = String(t || "").trim(); return GIF_RE.test(u) ? `<img class="gif" src="${esc(u)}" alt="GIF" loading="lazy" decoding="async">` : linkify(t); };
+  const textHtml = (t, ch) => { const u = String(t || "").trim(); return GIF_RE.test(u) ? `<img class="gif" src="${esc(u)}" alt="GIF" loading="lazy" decoding="async">` : emoHtml(linkify(t), ch); };
   const gifState = { q: "", off: 0, busy: false, timer: 0 };
   function gifToggle(force) {
     const pop = $("#gifPop");
@@ -1137,7 +1452,7 @@
     const inCall = calls.active();
     const item = (c) => `<button class="item ${c.cid === S.cur ? "active" : ""}" data-cid="${esc(c.cid)}">
       ${c.kind === "room" ? `<span class="ic">${c.pw ? "🔒" : "#"}</span>` : avatar(((c.msgs.filter((m) => !m.mine && m.p).at(-1) || {}).p || {}).a, ((c.msgs.filter((m) => !m.mine && m.p).at(-1) || {}).p || {}).c, c.name)}
-      <span class="grow">${esc(c.name)}</span>${c.ment ? '<em class="ment" title="Mencionaram você">@</em>' : ""}${inCall && ((inCall.kind === "room" && inCall.target === c.rid) || (inCall.kind === "dm" && low(inCall.target) === low(c.name))) ? '<span class="live">●</span>' : ""}${c.unread ? `<em>${c.unread}</em>` : ""}</button>`;
+      <span class="grow">${esc(c.name)}</span>${isMuted(c) ? '<span class="mute" title="Sala silenciada">🔕</span>' : ""}${c.ment ? '<em class="ment" title="Mencionaram você">@</em>' : ""}${inCall && ((inCall.kind === "room" && inCall.target === c.rid) || (inCall.kind === "dm" && low(inCall.target) === low(c.name))) ? '<span class="live">●</span>' : ""}${c.unread ? `<em>${c.unread}</em>` : ""}</button>`;
     $("#roomList").innerHTML = rooms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
     $("#dmList").innerHTML = dms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
     $("#navLobby").classList.toggle("active", S.cur === "lobby");
@@ -1161,6 +1476,7 @@
     if (ch && ch.kind === "room") { ch.cunread[ch.cur] = 0; ch.unread = Object.values(ch.cunread).reduce((a, b) => a + b, 0); }
     renderLists(); renderTop(); renderView(); renderMembers(); renderChanbar();
     renderTyping();
+    if (ch) { sendRead(ch); loadEmojis(ch); const mu = mutedUntil(ch, S.id.nick); if (mu) $("#input").placeholder = `Você está silenciado nesta sala até ${fmtTime(mu)}`; }
     if (ch && window.innerWidth > 700) $("#input").focus();
     if (S.cur === "lobby" && Date.now() - S.roomsAt > 10000 && S.net) S.net.send({ op: "rooms" });
   }
@@ -1175,7 +1491,7 @@
     if (ch.kind === "room") {
       const cc = curChan(ch);
       $("#top").innerHTML = `${burger}<button class="mini chanbtn" id="chanBtn" title="Canais">☷</button><div class="grow"><h2>${cc.ro ? "📢 " : "# "}${esc(chName(ch, cc))}</h2><small>${esc(ch.name)}${ch.pub || S.rooms.some((r) => low(r.name) === low(ch.name)) ? " · pública" : ch.pw ? " · com senha" : " · fora da lista"} · ${esc(HIST[cc.history] || "sem histórico")}${cc.ro ? " · só leitura" : ""}${ch.topic ? " · " + esc(ch.topic) : ""}</small></div>
-        <button class="mini" id="searchBtn" title="Buscar nas mensagens (Ctrl+F)">🔍</button><button class="mini" id="membersBtn" title="Quem está na sala">👥</button><button class="mini" id="roomMenu" title="Configurações da sala">⚙</button>`;
+        ${pinsOf(ch, ch.cur).length ? `<button class="mini" id="pinsBtn" title="Mensagens fixadas">📌<small>${pinsOf(ch, ch.cur).length}</small></button>` : ""}<button class="mini" id="searchBtn" title="Buscar nas mensagens (Ctrl+F)">🔍</button><button class="mini" id="membersBtn" title="Quem está na sala">👥</button><button class="mini" id="roomMenu" title="Configurações da sala">⚙</button>`;
     } else {
       const mine = c && c.kind === "dm" && low(c.target) === low(ch.name);
       const fp = ch.pk ? C.fingerprint(C.ub64(ch.pk)) : "";
@@ -1190,6 +1506,7 @@
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
     on("#burger", () => { $("#side").classList.add("open"); $("#scrim").hidden = false; });
     on("#searchBtn", () => $("#searchBar").hidden ? openSearch() : closeSearch());
+    on("#pinsBtn", () => pinsDialog(ch));
     on("#membersBtn", () => { S.membersOpen = !membersVisible(); store.set("holo.members", S.membersOpen); renderMembers(); });
     on("#callBtn", async () => {
       const c = calls.active();
@@ -1253,14 +1570,18 @@
   }
   const quoteHtml = (m) => m.re ? `<button class="quote" type="button" data-goto="${esc(m.re.id)}" title="Ir para a mensagem"><b>↩ ${esc(m.re.n)}</b> ${esc(m.re.t || "")}</button>` : "";
   const bodyHtml = (m) => m.deleted ? '<div class="text deleted">mensagem apagada</div>'
-    : `${m.f ? fileHtml(m.f) : ""}${m.t ? `<div class="text">${textHtml(m.t)}${m.edited ? ' <span class="edited" title="Mensagem editada">(editada)</span>' : ""}</div>` : ""}`;
+    : m.blk ? `<div class="text deleted blkmsg" data-unblk="1">mensagem de pessoa bloqueada <span class="link inline">mostrar</span></div>`
+    : m.poll ? pollHtml(m)
+    : `${m.f ? fileHtml(m.f) : ""}${m.t ? `<div class="text">${textHtml(m.t, S.chans.get(S.cur))}${m.edited ? ' <span class="edited" title="Mensagem editada">(editada)</span>' : ""}</div>` : ""}`
+      + (m.replies ? `<button type="button" class="thr" data-thr="1">💬 ${m.replies} ${m.replies === 1 ? "resposta" : "respostas"} no tópico</button>` : "");
   const reactHtml = (m) => m.rx && Object.keys(m.rx).length ? `<div class="reacts">${Object.entries(m.rx).map(([e, l]) => `<button class="react ${l.some((n) => low(n) === low(S.id.nick)) ? "me" : ""}" type="button" data-rx="${esc(e)}" title="${esc(l.join(", "))}">${esc(e)} <span>${l.length}</span></button>`).join("")}</div>` : "";
-  const actsHtml = (m) => m.deleted ? "" : `<div class="acts"><button type="button" data-act="reply" title="Responder">↩</button><button type="button" data-act="react" title="Reagir">☺</button>${m.mine && m.k === S.id.pkB64 && !m.exp ? `${m.t || !m.f ? '<button type="button" data-act="edit" title="Editar">✎</button>' : ""}<button type="button" data-act="del" title="Apagar para todos">🗑</button>` : ""}</div>`;
+  const actsHtml = (m) => m.deleted || m.blk ? "" : `<div class="acts"><button type="button" data-act="reply" title="Responder">↩</button><button type="button" data-act="react" title="Reagir">☺</button>${m.th ? "" : '<button type="button" data-act="thread" title="Responder num tópico">🧵</button>'}${(() => { const ch = S.chans.get(S.cur); return ch && ch.kind === "room" && can(ch, "announce") ? `<button type="button" data-act="pin" title="${isPinned(ch, m) ? "Desafixar" : "Fixar no canal"}">📌</button>` : ""; })()}${m.mine && m.k === S.id.pkB64 && !m.exp ? `${m.t || !m.f ? '<button type="button" data-act="edit" title="Editar">✎</button>' : ""}<button type="button" data-act="del" title="Apagar para todos">🗑</button>` : ""}</div>`;
   function msgHtml(m, prev, noSep) {
     const newDay = !prev || dayKey(prev.at || 0) !== dayKey(m.at || Date.now());
     const sep = newDay && !noSep ? `<div class="daysep"><span>${esc(dayLabel(m.at || Date.now()))}</span></div>` : "";
     if (m.sys) return sep + `<div class="sys">${esc(m.t)}</div>`;
-    const inner = quoteHtml(m) + bodyHtml(m) + reactHtml(m);
+    const pch = S.chans.get(S.cur);
+    const inner = (pch && pch.kind === "room" && isPinned(pch, m) ? '<span class="pinned" title="Fixada">📌</span>' : "") + quoteHtml(m) + bodyHtml(m) + reactHtml(m);
     // mensagens seguidas da mesma pessoa (até 5 min) ficam juntas, sem repetir nome e avatar
     if (!newDay && prev && !prev.sys && prev.n === m.n && prev.trust === m.trust && m.at - prev.at < 300000 && !m.exp && !prev.exp && !m.re) {
       return `<div class="msg cont ${m.mine ? "mine" : ""} ${mentionsMe(m) ? "mention" : ""}" data-id="${esc(m.id)}"><time class="side-time" title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${fmtTime(m.at)}</time>
@@ -1319,6 +1640,15 @@
     const ch = S.chans.get(S.cur); if (!ch) return;
     const msgOf = (el) => findMsg(ch, (el.closest(".msg") || {}).dataset ? el.closest(".msg").dataset.id : "");
     v.querySelectorAll("[data-goto]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); scrollToMsg(b.dataset.goto); });
+    v.querySelectorAll("[data-thr]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const m = msgOf(b); if (m) openThread(ch, m); });
+    v.querySelectorAll("[data-vote]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const m = msgOf(b); if (m && m.poll) vote(ch, m, +b.dataset.vote); });
+    v.querySelectorAll("[data-unblk]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const m = msgOf(b); if (m) { m.blk = false; msgChanged(ch, m); } });
+    v.querySelectorAll("[data-play]").forEach((b) => b.onclick = async (e) => {
+      e.stopPropagation(); const f = S.fileMeta.get(b.dataset.play); if (!f) return;
+      b.disabled = true; b.textContent = "carregando…";
+      try { const bytes = await fetchFile(f); S.fileUrls.set(f.id, URL.createObjectURL(new Blob([bytes], { type: f.ty }))); const box = b.parentElement; box.innerHTML = `<audio controls autoplay src="${esc(S.fileUrls.get(f.id))}"></audio>`; }
+      catch (err) { b.textContent = "indisponível"; toast(err.message, "err"); }
+    });
     v.querySelectorAll("[data-rx]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const m = msgOf(b); if (m) toggleReact(ch, m, b.dataset.rx); });
     v.querySelectorAll("[data-fdl]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const f = S.fileMeta.get(b.dataset.fdl); if (f) saveFile(f); });
     v.querySelectorAll(".fimg[data-fid]").forEach((b) => b.onclick = () => { const f = S.fileMeta.get(b.dataset.fid); if (f) viewImage(f); });
@@ -1326,7 +1656,9 @@
       e.stopPropagation();
       const m = msgOf(b); if (!m) return;
       const a = b.dataset.act;
-      if (a === "reply") startReply(m);
+      if (a === "thread") openThread(ch, m);
+      else if (a === "pin") pinMsg(ch, m, !isPinned(ch, m));
+      else if (a === "reply") startReply(m);
       else if (a === "edit") startEdit(m);
       else if (a === "del") delMsg(ch, m);
       else if (a === "react") {
@@ -1369,7 +1701,7 @@
       if (!groups.has(r.id)) groups.set(r.id, { r, list: [] });
       groups.get(r.id).list.push([n, p]);
     }
-    el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "NA SALA" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}"><span class="pwrap">${avatar(p.a, p.c, n)}<i class="pdot pr-${esc(p.pr || "on")}" title="${esc(PRES_NAMES[p.pr || "on"] || "")}"></i></span><span class="grow"><span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${p.sx ? `<small class="sx">${esc(p.sx)}</small>` : ""}</span>${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
+    el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "NA SALA" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}"><span class="pwrap">${avatar(p.a, p.c, n)}<i class="pdot pr-${esc(p.pr || "on")}" title="${esc(PRES_NAMES[p.pr || "on"] || "")}"></i></span><span class="grow"><span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${p.sx ? `<small class="sx">${esc(p.sx)}</small>` : ""}</span>${mutedUntil(ch, n) ? `<span title="Silenciado até ${esc(fmtTime(mutedUntil(ch, n)))}">🔇</span>` : ""}${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
     el.querySelectorAll("[data-nick]").forEach((b) => b.onclick = () => personMenu(b.dataset.nick));
   }
   const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -1407,8 +1739,8 @@
           ${p.by ? `<div><span class="mute">Convidado por</span>${C.validNick(p.by) ? `<button class="link inline" data-by="${esc(p.by)}">${esc(p.by)}</button>` : `<b>${esc(p.by)}</b>`}</div>` : ""}
           <div><span class="mute">Impressão digital</span><b class="fp">${esc(pk ? C.fingerprint(C.ub64(pk)) : self ? C.fingerprint(S.id.pk) : "conferindo...")}</b></div>
         </div>
-        <div class="row">${self ? '<button class="btn primary" id="pmEdit">EDITAR PERFIL</button>' : `<button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}`}${self ? "" : friendBtns(p.rel || relOf(nick))}<button class="btn ghost" data-close>Fechar</button></div>
-        ${!self && room && inRoom && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((x) => can(room, x)) ? `<div class="prof-sec"><h4>MODERAR NA SALA</h4><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">CARGOS</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmKick">TIRAR DA SALA</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">BANIR DA SALA</button>' : ""}</div></div>` : ""}
+        <div class="row">${self ? '<button class="btn primary" id="pmEdit">EDITAR PERFIL</button>' : `<button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}`}${self ? "" : friendBtns(p.rel || relOf(nick))}${self ? "" : `<button class="btn ghost" id="pmBlock">${S.blocked.has(low(nick)) ? "DESBLOQUEAR" : "BLOQUEAR"}</button>`}<button class="btn ghost" data-close>Fechar</button></div>
+        ${!self && room && inRoom && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((x) => can(room, x)) ? `<div class="prof-sec"><h4>MODERAR NA SALA</h4><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">CARGOS</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmMute">SILENCIAR</button><button class="btn" id="pmKick">TIRAR DA SALA</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">BANIR DA SALA</button>' : ""}</div></div>` : ""}
       </div>`;
     const bind = (box, close) => {
       const ed = $("#pmEdit", box); if (ed) ed.onclick = () => { close(); settingsDialog("perfil"); };
@@ -1418,7 +1750,12 @@
       const pr = $("#pmRoles", box); if (pr) pr.onclick = () => { close(); memberRolesDialog(room, nick); };
       const kick = async (ban) => { const r = await ask({ op: "room_kick", room: room.rid, nick, ban }, "room_done"); close(); if (r.op === "error") toast(r.msg, "err"); };
       if ($("#pmKick", box)) $("#pmKick", box).onclick = () => kick(false);
-      if ($("#pmBan", box)) $("#pmBan", box).onclick = () => { if (confirm(`Banir ${nick} da sala ${room.name}? A pessoa não consegue entrar de novo até você desbanir.`)) kick(true); };
+      if ($("#pmMute", box)) $("#pmMute", box).onclick = () => { close(); muteDialog(room, nick); };
+      if ($("#pmBan", box)) $("#pmBan", box).onclick = () => { close(); modal(`<h2>Banir ${esc(nick)} de ${esc(room.name)}</h2><p class="mute">A pessoa sai da sala e não consegue entrar de novo durante o prazo.</p>
+        <div class="row">${[[60, "1 hora"], [1440, "1 dia"], [10080, "7 dias"], [0, "Para sempre"]].map(([m, t]) => `<button class="btn ${m ? "" : "danger"}" data-bm="${m}">${t}</button>`).join("")}</div><div class="row end"><button class="btn" data-close>Cancelar</button></div>`, (b2, c2) => {
+        b2.querySelectorAll("[data-bm]").forEach((x) => x.onclick = async () => { const rr = await ask({ op: "room_kick", room: room.rid, nick, ban: true, mins: +x.dataset.bm }, "room_done"); c2(); if (rr.op === "error") toast(rr.msg, "err"); });
+      }); };
+      const blk = $("#pmBlock", box); if (blk) blk.onclick = async () => { const on = !S.blocked.has(low(nick)); if (on && !confirm(`Bloquear ${nick}? Você deixa de receber mensagens privadas, calls e pedidos de amizade dessa pessoa, e as mensagens dela nas salas ficam escondidas. A amizade é desfeita.`)) return; close(); await setBlock(nick, on); };
       const dm = $("#pmDm", box); if (dm) dm.onclick = async () => { close(); try { await openDm(nick); } catch (e) { toast(e.message, "err"); } };
       const c = $("#pmCall", box);
       if (c) c.onclick = async () => { close(); try { await openDm(nick); await calls.startDm(S.chans.get("d:" + low(nick)).name); } catch (e) { toast(e.message.includes("microfone") ? e.message : micError(e), "err"); } };
@@ -1450,12 +1787,15 @@
     bar.innerHTML = `<div class="cb-head"><span class="live">●</span><b>CALL · ${esc(where)}</b><small>${c.ringing ? `chamando ${esc(c.ringing)}...` : peers.length ? `${peers.length + 1} na call` : "esperando alguém entrar"}</small>
         <span class="grow"></span>
         <button class="btn sm ${c.muted ? "danger" : ""}" id="cbMic" title="Microfone (Ctrl+M)">${c.muted ? "MIC DESLIGADO" : "MIC"}</button>
-        ${navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia ? (c.screen ? '<button class="btn sm danger" id="cbScr">PARAR TELA</button>' : '<button class="btn sm" id="cbScr">TELA</button>') : ""}
+        ${c.screen && c.cam ? '<button class="btn sm danger" id="cbCam">DESLIGAR CÂMERA</button>' : c.screen ? "" : '<button class="btn sm" id="cbCam">CÂMERA</button>'}
+        ${navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !c.cam ? (c.screen ? '<button class="btn sm danger" id="cbScr">PARAR TELA</button>' : '<button class="btn sm" id="cbScr">TELA</button>') : ""}
         <button class="btn sm" id="cbVol" title="Volume geral">SOM ${Math.round(calls.master * 100)}%</button>
         <button class="btn sm danger" id="cbEnd">SAIR</button></div>
-      <div class="cb-peers"><div class="peer me ${c.level > 0.04 && !c.muted ? "talk" : ""}">${avatar(S.profile.a, S.profile.c, S.id.nick)}<span>você${c.screen ? " · compartilhando" : ""}</span></div>
-      ${peers.map((p) => `<div class="peer ${p.level > 0.04 ? "talk" : ""} ${p.state !== "conectado" ? "dim" : ""}" data-peer="${esc(p.nick)}">${avatar(0, "", p.nick)}<span>${esc(p.nick)} <small>${p.state}${vol(p.nick) !== 100 ? ` · ${vol(p.nick)}%` : ""}</small></span>
-        ${p.screen && p.sharing ? `<button class="btn sm primary" data-view="${esc(p.nick)}">VER TELA</button>` : ""}</div>`).join("")}</div>`;
+      <div class="cb-peers"><div class="peer me ${c.level > 0.04 && !c.muted ? "talk" : ""}">${avatar(S.profile.a, S.profile.c, S.id.nick)}<span>você${c.screen ? (c.cam ? " · câmera ligada" : " · compartilhando") : ""}${c.ptt ? ` · ${c.talking ? "falando" : `aperte ${esc(store.get("holo.pttKey", "F9"))} para falar`}` : ""}</span></div>
+      ${peers.map((p) => `<div class="peer ${p.level > 0.04 ? "talk" : ""} ${p.state !== "conectado" ? "dim" : ""}" data-peer="${esc(p.nick)}">${(() => { const pr = (vr && vr.members.get(p.nick)) || {}; return avatar(pr.a, pr.c, p.nick); })()}<span>${esc(p.nick)} <small>${p.state}${vol(p.nick) !== 100 ? ` · ${vol(p.nick)}%` : ""}</small></span>
+        ${p.screen && p.sharing ? `<button class="btn sm primary" data-view="${esc(p.nick)}">${p.cam ? "VER CÂMERA" : "VER TELA"}</button>` : ""}</div>`).join("")}</div>`;
+    const cam = $("#cbCam");
+    if (cam) cam.onclick = async () => { if (c.cam) return calls.stopScreen(); try { await calls.shareCamera(); } catch (e) { toast("Não deu para ligar a câmera: " + (e && e.name === "NotAllowedError" ? "o navegador não deixou" : (e.message || e)), "err"); } };
     $("#cbMic").onclick = () => calls.toggleMute();
     $("#cbEnd").onclick = () => calls.hangup();
     const scr = $("#cbScr");
@@ -1482,7 +1822,7 @@
   function viewScreen(nick) {
     const p = calls.active() && calls.active().peers.get(nick);
     if (!p || !p.screen) return;
-    modal(`<div class="screen-view"><div class="row"><b>Tela de ${esc(nick)}</b><span class="grow"></span><button class="btn sm" id="fs">TELA CHEIA</button><button class="btn sm" data-close>FECHAR</button></div><video id="vid" autoplay playsinline muted></video></div>`, (box) => {
+    modal(`<div class="screen-view"><div class="row"><b>${p.cam ? "Câmera" : "Tela"} de ${esc(nick)}</b><span class="grow"></span><button class="btn sm" id="fs">TELA CHEIA</button><button class="btn sm" data-close>FECHAR</button></div><video id="vid" autoplay playsinline muted></video></div>`, (box) => {
       const vid = $("#vid", box); vid.srcObject = p.screen;
       $("#fs", box).onclick = () => vid.requestFullscreen && vid.requestFullscreen();
       vid.ondblclick = () => vid.requestFullscreen && vid.requestFullscreen();
@@ -1492,7 +1832,7 @@
   // ------------------------------------------------------------------ painel de administração
   async function renderAdmin(v) {
     const P = S.perms || [];
-    const tabsA = [["users", "Contas", P.includes("users") || P.includes("tags")], ["tags", "Tags", P.includes("tags")], ["invites", "Convites", P.includes("invites")], ["rooms", "Salas públicas", P.includes("moderate")], ["motd", "Aviso para todos", P.includes("motd")]].filter((x) => x[2]);
+    const tabsA = [["users", "Contas", P.includes("users") || P.includes("tags")], ["tags", "Tags", P.includes("tags")], ["invites", "Convites", P.includes("invites")], ["rooms", "Salas públicas", P.includes("moderate")], ["motd", "Aviso para todos", P.includes("motd")], ["gif", "GIFs", P.includes("motd") || P.includes("users")]].filter((x) => x[2]);
     const tab = tabsA.some((x) => x[0] === S.adminTab) ? S.adminTab : (tabsA[0] || ["users"])[0];
     v.innerHTML = `<div class="lobby"><div class="tabs-row">${tabsA.map(([k, t]) => `<button class="btn ${k === tab ? "primary" : ""}" data-at="${k}">${t}</button>`).join("")}</div><div id="admBody"><p class="mute">carregando...</p></div></div>`;
     v.querySelectorAll("[data-at]").forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; renderAdmin(v); });
@@ -1523,6 +1863,18 @@
         body.innerHTML = r.list.length ? `<table class="adm"><thead><tr><th>Sala</th><th>Dono</th><th>Histórico</th><th>Pessoas</th><th></th></tr></thead><tbody>${r.list.map((x) => `<tr><td><b># ${esc(x.name)}</b><br><span class="mute small">${esc(x.topic)}</span></td><td>${esc(x.owner)}</td><td>${esc(HIST[x.history] || x.history)}</td><td>${x.count}</td>
           <td class="acts"><button class="btn sm danger" data-rd="${esc(x.name)}">TIRAR DA LISTA E APAGAR O HISTÓRICO</button></td></tr>`).join("")}</tbody></table>` : '<p class="mute">Nenhuma sala pública.</p>';
         body.querySelectorAll("[data-rd]").forEach((b) => b.onclick = async () => { if (!confirm(`Tirar ${b.dataset.rd} da lista e apagar o histórico guardado dela?`)) return; await ask({ op: "adm_room_del", name: b.dataset.rd }, "adm_done"); renderAdmin(v); });
+      } else if (tab === "gif") {
+        const g = await ask({ op: "adm_gif_get" }, "adm_gif");
+        body.innerHTML = `<section class="set-card"><h3>GIFs (GIPHY)</h3>
+          <p>${g.on ? '<span class="gtag" style="--c:#19e6a4">LIGADO</span> o botão GIF aparece no chat.' : '<span class="gtag" style="--c:#ff2e40">DESLIGADO</span> falta a chave do GIPHY.'}</p>
+          ${g.file ? '<p class="mute small">A chave está no holo-config.php da hospedagem (ela vale antes desta). Para trocar aqui, tire a de lá.</p>' : ""}
+          <ol class="mute small"><li>Entre em <b>developers.giphy.com/dashboard</b> e faça login.</li><li><b>Create an App</b> › <b>API</b> › dê um nome (ex.: Holo).</li><li>Copie a <b>API Key</b> e cole abaixo.</li></ol>
+          <label class="field">Chave do GIPHY<input id="gk" maxlength="64" placeholder="${g.on ? "(já configurada: cole outra para trocar)" : "cole a API Key aqui"}" spellcheck="false" autocomplete="off"></label>
+          <label class="field">Classificação<select id="gr"><option value="g">Livre (G)</option><option value="pg">PG</option><option value="pg-13">PG-13</option><option value="r">R (adulto)</option></select></label>
+          <div class="row"><button class="btn primary" id="gGo">SALVAR</button>${g.on && !g.file ? '<button class="btn ghost" id="gOff">DESLIGAR OS GIFs</button>' : ""}</div></section>`;
+        $("#gr", body).value = g.rating || "pg-13";
+        $("#gGo", body).onclick = async () => { const k = $("#gk", body).value.trim(); const x = await ask({ op: "adm_gif", rating: $("#gr", body).value, ...(k ? { key: k } : {}) }, "adm_gif"); if (x.op === "error") return toast(x.msg, "err"); toast(x.on ? "GIFs ligados para todos" : "Salvo", "ok"); renderAdmin(v); };
+        const off = $("#gOff", body); if (off) off.onclick = async () => { await ask({ op: "adm_gif", key: "", rating: $("#gr", body).value }, "adm_gif"); toast("GIFs desligados", "ok"); renderAdmin(v); };
       } else {
         body.innerHTML = `<label class="field">Aviso que aparece para todos (deixe vazio para tirar)<textarea id="motd" rows="3" maxlength="300"></textarea></label><div class="row"><button class="btn primary" id="motdGo">PUBLICAR AVISO</button></div>`;
         $("#motd", body).value = store.get("holo.motdSeen", "");
@@ -1672,7 +2024,7 @@
   }
   // ------------------------------------------------------------------ configurações (página com abas)
   function settingsDialog(tab) { if (tab) S.setTab = tab; select("settings"); closeDrawers(); }
-  const SET_TABS = [["conta", "Conta e segurança"], ["perfil", "Perfil"], ["convites", "Convites"], ["avisos", "Avisos e calls"], ["privacidade", "Privacidade"]];
+  const SET_TABS = [["conta", "Conta e segurança"], ["aparelhos", "Aparelhos"], ["perfil", "Perfil"], ["aparencia", "Aparência"], ["convites", "Convites"], ["avisos", "Avisos e calls"], ["privacidade", "Privacidade"]];
   async function renderSettings(v) {
     const tab = S.setTab || "conta";
     v.innerHTML = `<div class="settings"><nav class="set-tabs">${SET_TABS.map(([k, t]) => `<button class="${k === tab ? "on" : ""}" data-st="${k}">${t}</button>`).join("")}</nav><div class="set-body" id="setBody"></div></div>`;
@@ -1682,6 +2034,8 @@
     if (tab === "perfil") return settingsProfile(body);
     if (tab === "convites") return settingsInvites(body);
     if (tab === "avisos") return settingsAlerts(body);
+    if (tab === "aparelhos") return settingsDevices(body);
+    if (tab === "aparencia") return settingsLook(body);
     return settingsPrivacy(body);
   }
   // Conta e segurança: e-mail (com o campo na tela), senha, duas etapas, backup da chave
@@ -1829,7 +2183,13 @@
         <label class="check"><input type="checkbox" id="sTyping" ${S.settings.typing ? "checked" : ""}> Mostrar para os outros quando estou digitando</label></section>
       <section class="set-card"><h3>Calls</h3>
         <label class="field">Quem pode me ligar<select id="sCalls"><option value="contacts">Quem está nas minhas salas ou já falou comigo no privado</option><option value="all">Qualquer pessoa</option><option value="none">Ninguém</option></select></label>
-        <label class="check"><input type="checkbox" id="sRelay" ${store.get("holo.relayOnly", false) ? "checked" : ""}> Esconder meu IP nas calls (só funciona se o servidor tiver TURN)</label></section>
+        <label class="check"><input type="checkbox" id="sRelay" ${store.get("holo.relayOnly", false) ? "checked" : ""}> Esconder meu IP nas calls (só funciona se o servidor tiver TURN)</label>
+        <label class="check"><input type="checkbox" id="sNs" ${store.get("holo.audioOpts", {}).ns !== false ? "checked" : ""}> Supressão de ruído (tira barulho de fundo: ventilador, teclado)</label>
+        <label class="check"><input type="checkbox" id="sEc" ${store.get("holo.audioOpts", {}).ec !== false ? "checked" : ""}> Cancelamento de eco (para quem usa caixa de som)</label>
+        <label class="check"><input type="checkbox" id="sAgc" ${store.get("holo.audioOpts", {}).agc !== false ? "checked" : ""}> Ajuste automático do volume do microfone</label>
+        <label class="check"><input type="checkbox" id="sPtt" ${store.get("holo.ptt", false) ? "checked" : ""}> Apertar para falar: o microfone só abre enquanto a tecla está apertada</label>
+        <div class="row"><span class="mute">Tecla:</span><button class="btn sm" id="sPttKey">${esc(store.get("holo.pttKey", "F9"))}</button><span class="mute small">clique e aperte a tecla que quiser</span></div>
+        <p class="mute small">As opções de áudio valem a partir da próxima call.</p></section>
       ${MODULE ? `<section class="set-card"><h3>Servidor</h3><div class="row"><input id="sSrv" value="${esc(SERVER)}" spellcheck="false"><button class="btn" id="sSrvGo">TROCAR</button></div></section>` : ""}`;
     $("#sCalls", body).value = S.settings.calls;
     $("#sSound", body).onchange = (e) => { S.settings.sound = e.target.checked; saveSettings(); };
@@ -1839,16 +2199,49 @@
     const sp = $("#sPush", body);
     if (sp) sp.onchange = async (e) => { const on = e.target.checked; sp.disabled = true; try { await pushSet(on); toast(on ? "Pronto: este aparelho avisa as mensagens privadas" : "Avisos com o Holo fechado desligados", "ok"); } catch (err) { e.target.checked = !on; toast(err.message || "não deu para ligar os avisos", "err"); } finally { sp.disabled = false; } };
     $("#sRelay", body).onchange = (e) => store.set("holo.relayOnly", e.target.checked);
+    const ao = () => store.set("holo.audioOpts", { ns: $("#sNs", body).checked, ec: $("#sEc", body).checked, agc: $("#sAgc", body).checked });
+    for (const id of ["#sNs", "#sEc", "#sAgc"]) $(id, body).onchange = ao;
+    $("#sPtt", body).onchange = (e) => { store.set("holo.ptt", e.target.checked); calls.setPtt(e.target.checked); };
+    $("#sPttKey", body).onclick = (e) => { const b = e.target; b.textContent = "aperte uma tecla…"; const h = (k) => { k.preventDefault(); store.set("holo.pttKey", k.code); b.textContent = k.code; window.removeEventListener("keydown", h, true); }; window.addEventListener("keydown", h, true); };
     const sg = $("#sSrvGo", body);
     if (sg) sg.onclick = () => { let u = $("#sSrv", body).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); for (const k of ["holo.id", "holo.rooms", "holo.dms", "holo.dmlog"]) store.del(k); location.reload(); };
+  }
+  async function settingsDevices(body) {
+    body.innerHTML = '<p class="mute">carregando...</p>';
+    const rr = await ask({ op: "devices" }, "devices");
+    if (rr.op === "error") { body.innerHTML = `<p class="err">${esc(rr.msg)}</p>`; return; }
+    const ago = (t) => { const d = Math.floor(Date.now() / 1000) - t; return d < 120 ? "agora" : d < 3600 ? `há ${Math.floor(d / 60)} min` : d < 86400 ? `há ${Math.floor(d / 3600)} h` : `há ${Math.floor(d / 86400)} dias`; };
+    body.innerHTML = `<section class="set-card"><h3>Aparelhos com a sua conta</h3>
+      <p class="mute">Onde a conta entrou (últimos 20). Desconectar faz o aparelho esquecer a chave: para voltar, precisa de nick e senha.</p>
+      <div class="dev-list">${rr.list.map((d) => `<div class="dev-row"><span class="ficon">${/Central/.test(d.dev) ? "🖥" : /Android|iPhone/.test(d.dev) ? "📱" : "💻"}</span><div class="grow"><b>${esc(d.dev)}</b>${d.me ? ' <span class="gtag" style="--c:#19e6a4">ESTE APARELHO</span>' : ""}<small class="mute">${d.online ? '<i class="pdot pr-on"></i> online agora' : "visto " + ago(d.seen)} · Holo ${esc(d.cv || "?")}</small></div>${d.me ? "" : `<button class="btn sm danger" data-rv="${esc(d.id)}">DESCONECTAR</button>`}</div>`).join("") || '<p class="mute small">Nenhum aparelho registrado ainda.</p>'}</div>
+      ${rr.list.filter((d) => !d.me).length ? '<div class="row"><button class="btn danger" id="rvAll">DESCONECTAR TODOS OS OUTROS</button></div>' : ""}
+      <p class="mute small">Perdeu um aparelho ou acha que alguém pegou a sua chave? Desconecte e, para ficar 100% seguro, use "Esqueci a senha" para criar uma senha nova: a conta ganha uma chave nova e a antiga deixa de valer.</p></section>`;
+    body.querySelectorAll("[data-rv]").forEach((b) => b.onclick = async () => { if (!confirm("Desconectar esse aparelho?")) return; await ask({ op: "device_revoke", id: b.dataset.rv }, "devices_done"); toast("Aparelho desconectado", "ok"); settingsDevices(body); });
+    const ra = $("#rvAll", body); if (ra) ra.onclick = async () => { if (!confirm("Desconectar todos os outros aparelhos?")) return; const x = await ask({ op: "device_revoke", others: true }, "devices_done"); toast(`${x.n || 0} aparelho(s) desconectado(s)`, "ok"); settingsDevices(body); };
+  }
+  function settingsLook(body) {
+    body.innerHTML = `<section class="set-card"><h3>Tema</h3><div class="theme-grid">${Object.entries(THEMES).map(([k, t]) => `<button class="theme-it ${document.documentElement.dataset.theme === k ? "on" : ""}" data-th="${k}"><span class="sw sw-${k}"></span>${esc(t)}</button>`).join("")}</div>
+      <p class="mute small">Vale só neste aparelho.</p></section>`;
+    body.querySelectorAll("[data-th]").forEach((b) => b.onclick = () => { S.settings.theme = b.dataset.th; saveSettings(); document.documentElement.dataset.theme = b.dataset.th; settingsLook(body); });
   }
   function settingsPrivacy(body) {
     body.innerHTML = `<section class="set-card"><h3>Sair da conta</h3><p class="mute">Apaga a chave, as salas salvas e as conversas deste aparelho. Para voltar, entre com nick e senha.</p>
         <div class="row"><button class="btn" id="sLogout">SAIR DA CONTA</button></div></section>
+      <section class="set-card"><h3>Cópia das privadas entre aparelhos</h3>
+        <label class="check"><input type="checkbox" id="sSync" ${S.settings.sync ? "checked" : ""}> Guardar uma cópia cifrada das conversas privadas no servidor, para elas aparecerem nos seus outros aparelhos</label>
+        <p class="mute small">A cópia é cifrada com a chave da sua conta: o servidor não lê. Ligue nos dois aparelhos. Mensagens com autodestruição não entram.</p>
+        <div class="row"><button class="btn sm" id="sSyncNow">COPIAR AGORA</button><button class="btn sm ghost" id="sSyncDel">APAGAR A CÓPIA DO SERVIDOR</button></div></section>
+      <section class="set-card"><h3>Confirmação de leitura</h3><label class="check"><input type="checkbox" id="sRead" ${S.settings.receipts ? "checked" : ""}> Avisar quando eu ler uma mensagem privada ("lida")</label></section>
+      <section class="set-card"><h3>Bloqueados</h3><div id="blkList">${(S.blockedList || [...S.blocked]).map((n) => `<div class="row"><b class="grow">${esc(n)}</b><button class="btn sm" data-unb="${esc(n)}">DESBLOQUEAR</button></div>`).join("") || '<p class="mute small">Ninguém bloqueado. Para bloquear, abra o perfil da pessoa.</p>'}</div></section>
       <section class="set-card"><h3>Pânico</h3><p class="mute">Sai da call e de todas as salas e apaga as conversas e salas salvas neste aparelho, sem sair da conta. Atalho: <code>Ctrl+Shift+X</code>.</p>
         <div class="row"><button class="btn danger" id="sPanic">PÂNICO</button></div></section>
       <p class="mute small">ARASAKA HOLO ${VERSION}</p>`;
     $("#sLogout", body).onclick = () => logout();
+    $("#sSync", body).onchange = async (e) => { S.settings.sync = e.target.checked; saveSettings(); if (S.settings.sync) { await syncPull(); await syncPush(); toast("Cópia ligada", "ok"); } };
+    $("#sSyncNow", body).onclick = async () => { if (!S.settings.sync) return toast("Ligue a cópia primeiro", "err"); await syncPull(); await syncPush(); toast("Conversas copiadas", "ok"); };
+    $("#sSyncDel", body).onclick = async () => { if (!confirm("Apagar a cópia das privadas guardada no servidor?")) return; await transport({ op: "sync_put", token: S.net.token, clear: true }); S.settings.sync = false; saveSettings(); toast("Cópia apagada do servidor", "ok"); settingsPrivacy(body); };
+    $("#sRead", body).onchange = (e) => { S.settings.receipts = e.target.checked; saveSettings(); };
+    body.querySelectorAll("[data-unb]").forEach((b) => b.onclick = async () => { await setBlock(b.dataset.unb, false); settingsPrivacy(body); });
     $("#sPanic", body).onclick = () => panic();
   }
   async function logout() {
@@ -2117,11 +2510,12 @@
     const log = store.get("holo.dmlog", {});
     for (const d of store.get("holo.dms", [])) { const ch = dmChannel(d.nick, d.pk); ch.msgs = (log[low(d.nick)] || []).filter((m) => !m.exp || m.exp > Date.now()); }
     S.net = new window.HoloNet.HoloNet({
-      transport, host: HOST, identity: id, profile: S.profile, registered: true, version: VERSION,
+      transport, host: HOST, identity: id, profile: S.profile, registered: true, version: VERSION, did: DID, dev: DEV,
       onEvent, onState: (state, info) => {
         S.state = state; renderConn();
         const b = $("#banner");
         if (state === "refused" && info.code === "old_client") mustUpdate();
+        else if (state === "refused" && info.code === "revoked") { store.del("holo.did"); store.set("holo.notice", "Este aparelho foi desconectado da conta. Entre de novo com nick e senha."); logout(); }
         else if (state === "refused") {
           b.className = "banner"; b.innerHTML = `<span>${esc(info.text)}</span><button class="btn sm" id="bnOut">${info.code === "key_changed" ? "ENTRAR DE NOVO" : "SAIR"}</button>`;
           b.hidden = false; $("#bnOut").onclick = () => logout();
@@ -2133,7 +2527,7 @@
     S.net.start();
     select("lobby");
     const pending = store.get("holo.pendingRoom", "");
-    if (pending) { store.del("holo.pendingRoom"); joinRoom(pending, "", false).catch((e) => toast(e.message, "err")); }
+    if (pending) { store.del("holo.pendingRoom"); const pr0 = typeof pending === "string" ? { name: pending, pw: "" } : pending; joinRoom(pr0.name, pr0.pw || "", false).catch((e) => toast(e.message, "err")); }
   }
 
   // ------------------------------------------------------------------ teclado, campo de mensagem, autodestruição
@@ -2203,6 +2597,16 @@
     $("#searchX").onclick = closeSearch;
     $("#mePres").onclick = (e) => { e.stopPropagation(); presMenu(); };
     for (const ev of ["keydown", "pointerdown", "focus"]) window.addEventListener(ev, activity, { passive: true });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) sendRead(S.chans.get(S.cur)); });
+    $("#micBtn").onclick = () => recToggle();
+    $("#pollBtn").onclick = () => pollDialog();
+    $("#emoBtn").onclick = () => emojiPick();
+    setInterval(updateTalk, 150);
+    // apertar para falar
+    const typingField = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    window.addEventListener("keydown", (e) => { const c = calls.active(); if (c && c.ptt && e.code === (store.get("holo.pttKey", "F9")) && !typingField(e.target)) { e.preventDefault(); if (!e.repeat) calls.talk(true); } });
+    window.addEventListener("keyup", (e) => { const c = calls.active(); if (c && c.ptt && e.code === (store.get("holo.pttKey", "F9"))) calls.talk(false); });
+    window.addEventListener("blur", () => { const c = calls.active(); if (c && c.ptt) calls.talk(false); });
     setInterval(() => {
       if (S.net && S.pres === "on" && !S.autoAway && Date.now() - S.lastAct > 10 * 60000) { S.autoAway = true; setPres("away", false); }
       if (S.updDeadline && !$("#updWarn").hidden) renderUpdWarn();
@@ -2266,10 +2670,11 @@
   C.ready().then(() => {
     bindStatic();
     $("#boot").remove();
+    const notice = store.get("holo.notice", ""); if (notice) { store.del("holo.notice"); setTimeout(() => toast(notice, "err"), 600); }
     document.body.classList.remove("booting");
     // link direto para uma sala: ...#sala=Nome
-    const m = location.hash.match(/sala=([^&]+)/);
-    if (m) store.set("holo.pendingRoom", decodeURIComponent(m[1]));
+    const m = location.hash.match(/sala=([^&]+)/), mp = location.hash.match(/senha=([^&]+)/);
+    if (m) { store.set("holo.pendingRoom", { name: decodeURIComponent(m[1]), pw: mp ? decodeURIComponent(mp[1]) : "" }); if (mp) history.replaceState(null, "", location.pathname + location.search); }
     gate();
     checkUpdate();
     setInterval(() => { if (!document.hidden) checkUpdate(); }, 10 * 60000);

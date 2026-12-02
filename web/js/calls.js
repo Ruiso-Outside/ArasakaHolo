@@ -55,10 +55,13 @@
       if (this.onVoiceJoin) this.onVoiceJoin(rid, chan);
     }
     async open(c) {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      const ao = { ns: true, ec: true, agc: true, ...store.get("holo.audioOpts", {}) };
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: ao.ec, noiseSuppression: ao.ns, autoGainControl: ao.agc }, video: false });
       this.audio = this.audio || new (root.AudioContext || root.webkitAudioContext)();
       if (this.audio.state === "suspended") this.audio.resume().catch(() => {});
-      this.call = { ...c, peers: new Map(), mic, muted: false, screen: null, quality: store.get("holo.quality", "normal"), since: Date.now() };
+      const ptt = !!store.get("holo.ptt", false);
+      this.call = { ...c, peers: new Map(), mic, muted: false, screen: null, cam: false, ptt, talking: false, quality: store.get("holo.quality", "normal"), since: Date.now() };
+      if (ptt) mic.getAudioTracks().forEach((t) => { t.enabled = false; });
       this.meter(mic, (lvl) => { if (this.call) this.call.level = lvl; });
       this.onChange();
     }
@@ -74,7 +77,24 @@
       if (text) this.onEnded(text);
       this.onChange();
     }
-    toggleMute() { const c = this.call; if (!c) return; c.muted = !c.muted; c.mic.getAudioTracks().forEach((t) => { t.enabled = !c.muted; }); this.onChange(); }
+    toggleMute() { const c = this.call; if (!c) return; c.muted = !c.muted; c.mic.getAudioTracks().forEach((t) => { t.enabled = !c.muted && (!c.ptt || c.talking); }); this.onChange(); }
+    // apertar para falar: o microfone só abre enquanto a tecla está apertada
+    setPtt(on) { const c = this.call; if (!c) return; c.ptt = !!on; c.talking = false; c.mic.getAudioTracks().forEach((t) => { t.enabled = !c.muted && !c.ptt; }); this.onChange(); }
+    talk(on) { const c = this.call; if (!c || !c.ptt || c.talking === !!on) return; c.talking = !!on; c.mic.getAudioTracks().forEach((t) => { t.enabled = !c.muted && c.talking; }); this.onChange(); }
+
+    // ------------------------------------------------------------ câmera (usa o mesmo espaço de vídeo da tela: uma coisa por vez)
+    async shareCamera() {
+      const c = this.call; if (!c) return;
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } }, audio: false });
+      const track = s.getVideoTracks()[0];
+      if ("contentHint" in track) track.contentHint = "motion";
+      track.onended = () => this.stopScreen();
+      if (c.screen) c.screen.getTracks().forEach((t) => t.stop());
+      c.screen = s; c.cam = true;
+      for (const p of c.peers.values()) this.sendVideo(p, track, 1500000);
+      this.signalAll({ call: "screen", cid: c.cid, on: true, cam: true });
+      this.onChange();
+    }
 
     // ------------------------------------------------------------ tela
     async shareScreen(quality) {
@@ -87,7 +107,7 @@
       if ("contentHint" in track) track.contentHint = "detail";
       track.onended = () => this.stopScreen();
       if (c.screen) c.screen.getTracks().forEach((t) => t.stop());
-      c.screen = s;
+      c.screen = s; c.cam = false;
       for (const p of c.peers.values()) this.sendVideo(p, track, q.br);
       this.signalAll({ call: "screen", cid: c.cid, on: true });
       this.onChange();
@@ -95,7 +115,7 @@
     stopScreen() {
       const c = this.call; if (!c || !c.screen) return;
       c.screen.getTracks().forEach((t) => t.stop());
-      c.screen = null;
+      c.screen = null; c.cam = false;
       for (const p of c.peers.values()) this.sendVideo(p, null);
       this.signalAll({ call: "screen", cid: c.cid, on: false });
       this.onChange();
@@ -173,7 +193,7 @@
       await p.pc.setLocalDescription(await p.pc.createOffer());
       const sdp = await this.localDescription(p.pc);
       if (c.screen) this.sendVideo(p, c.screen.getVideoTracks()[0], (QUALITY[c.quality] || QUALITY.normal).br);
-      this.sendDm(nick, { call: "offer", cid: c.cid, sdp, room: c.kind === "room" ? c.target : undefined, screen: !!c.screen });
+      this.sendDm(nick, { call: "offer", cid: c.cid, sdp, room: c.kind === "room" ? c.target : undefined, screen: !!c.screen, cam: !!c.cam });
     }
     async answer(nick, sdp, screenOn) {
       const c = this.call;
@@ -186,7 +206,7 @@
         else if (c.screen) await t.sender.replaceTrack(c.screen.getVideoTracks()[0]);
       }
       await p.pc.setLocalDescription(await p.pc.createAnswer());
-      this.sendDm(nick, { call: "answer", cid: c.cid, sdp: await this.localDescription(p.pc), screen: !!c.screen });
+      this.sendDm(nick, { call: "answer", cid: c.cid, sdp: await this.localDescription(p.pc), screen: !!c.screen, cam: !!c.cam });
       this.onChange();
     }
 
@@ -227,14 +247,16 @@
               this.closePeer(old);
             }
             if (c.peers.size >= MAX_PEERS) return;
-            return this.answer(nick, d.sdp, d.screen);
+            await this.answer(nick, d.sdp, d.screen);
+            { const p = c.peers.get(nick); if (p) p.cam = !!d.cam; }
+            return;
           }
           case "answer": {
             const p = c && c.cid === d.cid && c.peers.get(nick);
-            if (p && p.offerer && p.pc.signalingState === "have-local-offer") { p.sharing = !!d.screen; await p.pc.setRemoteDescription({ type: "answer", sdp: d.sdp }); }
+            if (p && p.offerer && p.pc.signalingState === "have-local-offer") { p.sharing = !!d.screen; p.cam = !!d.cam; await p.pc.setRemoteDescription({ type: "answer", sdp: d.sdp }); }
             return this.onChange();
           }
-          case "screen": { const p = c && c.cid === d.cid && c.peers.get(nick); if (p) { p.sharing = !!d.on; this.onChange(); } return; }
+          case "screen": { const p = c && c.cid === d.cid && c.peers.get(nick); if (p) { p.sharing = !!d.on; p.cam = !!d.cam; this.onChange(); } return; }
           case "bye": {
             if (this.incoming && this.incoming.cid === d.cid) { this.incoming = null; return this.onChange(); }
             const p = c && c.cid === d.cid && c.peers.get(nick);
