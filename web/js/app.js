@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.5.0";
+  const VERSION = "2.5.1";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -1231,7 +1231,7 @@
   function exportDialog() {
     modal(`<h2>Backup da chave</h2><p>A chave prova que o nick <b>${esc(S.id.nick)}</b> é seu. Sem ela (navegador limpo, outro aparelho) você perde o nick.</p>
       <label class="field">Senha do backup<input id="p1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="p2" type="password" autocomplete="new-password"></label>
-      <p class="mute small">O arquivo sai protegido por essa senha (Argon2id). Ele também funciona no app antigo do Holo e no módulo da Arasaka Central.</p><div class="err" id="xe" hidden></div>
+      <p class="mute small">O arquivo sai protegido por essa senha (Argon2id). Ele também abre no módulo Holo da Arasaka Central.</p><div class="err" id="xe" hidden></div>
       <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">SALVAR ARQUIVO</button></div>`, (box, close) => {
       $("#go", box).onclick = () => {
         const a = $("#p1", box).value, b = $("#p2", box).value, er = $("#xe", box);
@@ -1366,7 +1366,7 @@
         <div class="row"><button class="btn ${me.totp ? "danger" : "primary"}" id="tfGo">${me.totp ? "DESLIGAR DUAS ETAPAS" : "LIGAR DUAS ETAPAS"}</button>${me.totp ? '<span class="mute small">Para gerar novos códigos reserva, desligue e ligue de novo.</span>' : ""}</div></section>
       <section class="set-card"><h3>Chave de conversa</h3>
         <p class="mute">Impressão digital: <span class="fp">${esc(S.id.fp)}</span>. Mostre para quem quiser conferir que fala com você.</p>
-        <div class="row"><button class="btn" id="bkGo">BAIXAR BACKUP DA CHAVE</button><span class="mute small">Cópia extra, protegida por senha. Também abre no app antigo.</span></div></section>`;
+        <div class="row"><button class="btn" id="bkGo">BAIXAR BACKUP DA CHAVE</button><span class="mute small">Cópia extra, protegida por senha.</span></div></section>`;
     const mailErr = (t) => { $("#setMailErr", body).textContent = t || ""; $("#setMailErr", body).hidden = !t; };
     const sendCode = async (email) => {
       const r = await ask({ op: "email_set", email }, "email_sent");

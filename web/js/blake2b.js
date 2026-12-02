@@ -1,6 +1,6 @@
 /* BLAKE2b (RFC 7693) com "personalization" e "salt", igual ao hashlib.blake2b do Python.
  * A libsodium.js não expõe BLAKE2b de uma mensagem com personalization; o HOLO usa isso para o id das salas.
- * Implementação compacta com inteiros de 32 bits (pares alto/baixo). Conferida contra o Python em tests/compat_py.py. */
+ * Implementação compacta com inteiros de 32 bits (pares alto/baixo). Conferida contra o Python (app antigo) em tests/compat_js.js. */
 (function (root) {
   "use strict";
   const IV = new Uint32Array([0xf3bcc908, 0x6a09e667, 0x84caa73b, 0xbb67ae85, 0xfe94f82b, 0x3c6ef372, 0x5f1d36f1, 0xa54ff53a,

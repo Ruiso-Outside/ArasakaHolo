@@ -14,6 +14,12 @@ Funciona em dois lugares, com a mesma tela:
 | **No navegador** | `https://piphin.online/`, no PC ou no celular |
 | **Na Arasaka Central** | Explorar › **Arasaka Holo**. O site também tem o botão para baixar a Central |
 
+> **O app antigo (1.x, em Python) foi descontinuado.** Desde a versão 2.5.1 o servidor recusa o login dele, e os
+> instaladores (`install.bat`, `install.ps1`, `install.sh`) saíram deste repositório. Quem ainda tem o app antigo vê a
+> mensagem "O Holo antigo foi desativado" e pode desinstalá-lo (apagar a pasta onde ele foi instalado).
+> **Para manter o nick:** peça um convite, abra o site ou o módulo e, em CRIAR CONTA, use **"Tenho o Holo antigo ou um
+> backup da chave"** (na Central, o botão "Criar a conta com o meu nick do Holo antigo" já acha a chave do PC).
+
 ## Como funciona
 
 - **Convites:** em Configurações › Convites, qualquer pessoa com conta gera um código ou um link (`…/#convite=CÓDIGO`).
@@ -91,7 +97,7 @@ pessoas usam: a tela do chat (`web/`, a mesma no site e na Central) e o módulo 
 ```bash
 node scripts/dev-module.js       # a tela no modo "módulo da Central" (http://127.0.0.1:5188/), ligada a um servidor HOLO 2
 node scripts/build.js            # dist/piphin-module-holo-X.zip
-node tests/compat_js.js make f.json && python tests/compat_py.py f.json && node tests/compat_js.js check f.json
+node tests/compat_js.js          # o backup da chave do app antigo ainda abre (tests/fixtures/compat_py.json)
 ```
 
 **Versão:**
@@ -102,10 +108,9 @@ node tests/compat_js.js make f.json && python tests/compat_py.py f.json && node 
 
 | Caminho | O quê |
 |---|---|
-| `web/` | A tela, a mesma no site e no módulo. `js/app.js` (interface), `js/crypto.js` (criptografia, no formato do app antigo), `js/blake2b.js`, `js/net.js` (conexão), `js/calls.js` (WebRTC), `js/avatars.js`, `vendor/sodium.js` (libsodium.js 0.8.4, gerado por `scripts/vendor-sodium.js`) |
+| `web/` | A tela, a mesma no site e no módulo. `js/app.js` (interface), `js/crypto.js` (criptografia, no mesmo formato do app antigo), `js/blake2b.js`, `js/net.js` (conexão), `js/calls.js` (WebRTC), `js/avatars.js`, `vendor/sodium.js` (libsodium.js 0.8.4, gerado por `scripts/vendor-sodium.js`) |
 | `module/` | Módulo da Arasaka Central: `module.json` e `backend.js`, que leva as requisições, lê a chave do app antigo e escolhe a tela |
-| `tests/` | Compatibilidade da criptografia JS ↔ Python e os testes do app antigo |
-| `arasaka_holo/`, `install.*` | O app antigo em Python (1.x). Não recebe mais atualizações: o Holo agora é o site e o módulo |
+| `tests/` | Compatibilidade com o que o app antigo cifrou (sala, privada, backup da chave), guardado em `tests/fixtures/` |
 
 ---
 

@@ -1,4 +1,4 @@
-/* ARASAKA HOLO // criptografia no navegador (libsodium.js), no mesmo formato do app em Python (arasaka_holo/crypto.py).
+/* ARASAKA HOLO // criptografia no navegador (libsodium.js), no mesmo formato do app antigo em Python (1.x, descontinuado).
  *
  * Salas:   chave = Argon2id(senha da sala, sal = BLAKE2b(nome da sala)); o servidor recebe só BLAKE2b(chave) como id.
  *          Sala sem senha: a senha é o próprio nome (sala pública: quem sabe o nome lê).

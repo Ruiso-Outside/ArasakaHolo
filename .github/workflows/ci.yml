@@ -10,16 +10,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Sintaxe
         run: |
           for f in web/js/*.js module/*.js scripts/*.js tests/*.js; do node --check "$f"; done
-          python -m compileall -q arasaka_holo
-      - name: Criptografia do navegador igual à do app em Python
-        run: |
-          pip install -q "pynacl>=1.5"
-          node tests/compat_js.js make "$RUNNER_TEMP/c.json" && python tests/compat_py.py "$RUNNER_TEMP/c.json" && node tests/compat_js.js check "$RUNNER_TEMP/c.json"
+      - name: Backup da chave do app antigo ainda abre
+        run: node tests/compat_js.js
       - name: Pacote do módulo
         run: node scripts/build.js

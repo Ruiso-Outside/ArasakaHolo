@@ -1,0 +1,17 @@
+{
+ "_sobre": "Gerado uma vez pelo app antigo em Python (arasaka_holo 1.x, removido na 2.5.1). Chaves só de teste.",
+ "a": {
+  "nick": "KuroiRonin-7F3A",
+  "pk": "DcRPCMQbQsDxPJRZzjsELd99jhDCtQaN0k483nzANno="
+ },
+ "b": {
+  "nick": "NeonOni-00AA",
+  "seed": "w3RmNV9XzM6IzBn+uRf5A1Mjcs0RO7CBI19KVeww1AU=",
+  "pk": "JYiNZ+D5mNtDftrXxeIyNMNWRFqC0pPA0I0PIXoS/EI="
+ },
+ "py_room": "BweQudmq5ZjHZbm8hO4qraq7r6OXbNcGybA2JANh3ZI5dCWV0focm5GJTiCMeawU6H9u6k81KAqY1oR9EAvMnWmslJdKNsGk7GyOH+nyLSEJfeH3V/9EoPr+yRbPxD64UmSEqqdff3IhAwuUErVqYOtI6JKebJoHsPcBIrJnwKezny9feUscWm1Ty8rw6zsRuB+0CSs2R1jG/fyIUWlfMxkc91Q23iDKuuwlRDA5lWH2zMHbXbrLx1isk0R0udj0ZRv++WLOHU1Cds16nMFSnN0Xl8RtftSZvxuYW0aMqF1mV7SNhhpWuctnzPcljSP8ZJsQMzbNaPnFnblHV7CDROr4y3IPSMM5o5Cp4SX3cKPyA/N8bR4evXTXNMsYRebkBYxqFP9OGPyrbspdAKEQIqY=",
+ "py_dm": "h+wyeqprGaH1EKTauNm18T3Q+QbVWB/XRcuFAOcd1FZwOEda1HA4+pZnWQtIb32Y3zrCHz58IM3YvhGapgAT0lPdpNvd3k8fm2bFZivmaMn910mgrJBdHJqlH966FJHxYRDaIFsbPDgLwPmvXFdYlAVf86NLMNpl1Gl5rQeC+b2XIronjx/s2Cf35of5dHsj9cSDabNMspoOC1NKlN7BuWOLvTMX8q4nOFToLEWPDHVvRsZ+jqbTwJwOu5sCi3IsqskWJpac2eOjwmPrWnNsL1epFn+0eTSw4z3CEHyfqHSBtJ8DTVtDgdXMLMqKEcZEGFKTT5w5JtCoTFaYJd5W8eZ9Pc59FmQrpaLKDmyqus9FE2eCxLBShqYyzniPKd7cwRwt9n/Ecj6Qp86vvxu5k4qQZARwANQEMWjq9nUhYZF6D7vqP4Lu+0evHlKjfY7E3Z2PmHgLtKlJvIku3J/wbCEl",
+ "py_backup": "{\"holo\": 2, \"nick\": \"KuroiRonin-7F3A\", \"kdf\": \"argon2id-moderate\", \"salt\": \"7wguTYLbuKRF379A1+ZdvA==\", \"box\": \"FWULT2A+P6JOuQ4Wr9jvODElL49C9CnJgUp3NeYsK6pQWCtyMol2KwFzSpL0bqmZqWz13Q23PW5a58Uy40TZfSGN5orRuiQO897PL0TWqaufdZe4PS8KkvR+mph7BZPslhArF3LBhBb23HA+ifVpgRu+RnDWDgJivejjnVfX1reDgtZU\"}",
+ "py_roomId": "008109131739bc2ddc3e65d44cf455cd410f9841",
+ "py_publicRoomId": "00ef0ad9bb4f43047c68f7e22220631f6ca4d5dc"
+}
