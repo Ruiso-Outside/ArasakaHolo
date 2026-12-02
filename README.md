@@ -79,6 +79,18 @@ Funciona em dois lugares, com a mesma tela:
 - **Temas:** Configurações › Aparência (Arasaka, Militech, Netrunner, alto contraste).
 - **Emojis da sala:** ⚙ da sala › Emojis (dono). Use `:nome:` ou o 😀. Nome e imagem vão cifrados com a chave da sala.
 - **GIFs:** a chave do GIPHY pode ser colada em Administração › GIFs (sem mexer em arquivo).
+- **Sigilo futuro nas privadas:** cada conta tem uma chave que troca toda semana (as 3 últimas valem). Quem roubar a chave da conta depois não lê as privadas antigas. O topo da privada mostra 🔒 sigilo futuro. (Nas salas não dá: a chave vem do nome e da senha da sala.)
+- **Verificar contato:** na privada, "verificar" mostra um QR code e os números das duas chaves. Lido com a câmera do celular da outra pessoa, o Holo dela confere sozinho e marca ✔.
+- **Trava com PIN:** Configurações › Privacidade. A chave guardada fica cifrada com o PIN; 10 erros apagam a chave do aparelho. Digital/Windows Hello onde o aparelho deixa (precisa da extensão PRF).
+- **App instalável:** ícones, abre sem internet (a tela fica guardada; mensagens nunca), atalhos "Nova mensagem privada" e "Salas públicas".
+- **Celular:** arrastar a mensagem para a direita responde; toques maiores; o teclado não cobre o campo.
+- **Cargos:** fixar, mandar arquivos/áudios, criar enquetes e ignorar o modo lento viraram permissões de cargo. A sala pode restringir arquivos e enquetes a quem tem o cargo.
+- **Modo lento:** por canal (5 s a 15 min). Reações, votos e edições não contam.
+- **Denunciar:** ⚑ na mensagem. A moderação da sala é avisada e vê em ⚙ › Denúncias (cópia cifrada com a chave da sala).
+- **Eventos:** 📅 no menu do 😀: data, hora, quem vai, e lembrete 15 min antes (com o Holo aberto).
+- **Pastas de salas:** ⚙ da sala › Pasta (só no aparelho).
+- **Prévia de links:** na Central, o próprio PC de quem envia busca título e imagem; o servidor não vê o link.
+- **Rascunho por conversa, formatação** (`**negrito**`, `*itálico*`, `~~riscado~~`, `` `código` ``, ```` ```bloco``` ````, `||spoiler||`) **e galeria** (setas entre as imagens da conversa).
 - **Aviso no celular/PC com o Holo fechado:** em Configurações › Avisos (só no site). Chega "mensagem privada nova", sem o texto. No iPhone, adicione o site à Tela de Início primeiro.
 - **PÂNICO** (`Ctrl+Shift+X`): sai da call e de todas as salas e apaga as conversas e as salas salvas no aparelho.
 - **Atalhos:**
@@ -120,6 +132,7 @@ pessoas usam: a tela do chat (`web/`, a mesma no site e na Central) e o módulo 
 node scripts/dev-module.js       # a tela no modo "módulo da Central" (http://127.0.0.1:5188/), ligada a um servidor HOLO 2
 node scripts/build.js            # dist/piphin-module-holo-X.zip
 node tests/compat_js.js          # o backup da chave do app antigo ainda abre (tests/fixtures/compat_py.json)
+# no repositório do servidor: tests/server_test.js (servidor), tests/call_test.js (calls) e tests/ui_test.js (a tela, num navegador de verdade)
 ```
 
 **Versão:**

@@ -2,10 +2,22 @@
   "name": "ARASAKA HOLO",
   "short_name": "Holo",
   "description": "Chat em salas, cifrado de ponta a ponta",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#050506",
   "theme_color": "#050506",
-  "icons": [{ "src": "assets/arasaka-holo.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "categories": ["social"],
+  "icons": [
+    { "src": "assets/holo-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/holo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/holo-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/arasaka-holo.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Nova mensagem privada", "short_name": "Privada", "url": "/#acao=privada", "icons": [{ "src": "assets/holo-192.png", "sizes": "192x192" }] },
+    { "name": "Salas públicas", "short_name": "Salas", "url": "/#acao=salas", "icons": [{ "src": "assets/holo-192.png", "sizes": "192x192" }] }
+  ]
 }

@@ -59,6 +59,34 @@ exports.activate = (ctx) => {
     } finally { clearTimeout(t); }
   });
 
+  // prévia de link: busca a página NO PC de quem envia (o servidor do Holo não vê o link) e devolve título,
+  // descrição, site e uma imagem pequena. Só http(s), até 400 KB, 4 s.
+  const grab = async (url, accept, max) => {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+    try {
+      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; ArasakaHolo/2.8)", accept }, signal: ctl.signal, redirect: "follow" });
+      if (!r.ok || !/^https?:$/.test(new URL(r.url).protocol)) return null;
+      const chunks = []; let n = 0;
+      for await (const c of r.body) { chunks.push(c); n += c.length; if (n > max) break; }
+      return { type: r.headers.get("content-type") || "", buf: Buffer.concat(chunks).subarray(0, max), url: r.url };
+    } catch { return null; } finally { clearTimeout(t); }
+  };
+  const ent = (t) => String(t || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/\s+/g, " ").trim();
+  ctx.handle("preview", async (url) => {
+    const u = new URL(String(url));
+    if (!/^https?:$/.test(u.protocol)) throw new Error("só links http(s)");
+    const page = await grab(u.href, "text/html", 400 * 1024);
+    if (!page || !/html/i.test(page.type)) return null;
+    const html = page.buf.toString("utf8");
+    const meta = (k) => { const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${k}["'][^>]*content=["']([^"']*)["']`, "i")) || html.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${k}["']`, "i")); return m ? ent(m[1]) : ""; };
+    const title = meta("og:title") || meta("twitter:title") || ent((html.match(/<title[^>]*>([^<]{1,300})<\/title>/i) || [])[1]);
+    if (!title) return null;
+    const out = { t: title.slice(0, 140), d: (meta("og:description") || meta("description")).slice(0, 240), s: (meta("og:site_name") || new URL(page.url).host).slice(0, 60) };
+    const im = meta("og:image") || meta("twitter:image");
+    if (im) { try { const iu = new URL(im, page.url); if (/^https?:$/.test(iu.protocol)) { const img = await grab(iu.href, "image/*", 400 * 1024); if (img && /^image\/(png|jpeg|webp|gif)/.test(img.type)) { out.img = img.buf.toString("base64"); out.imgType = img.type.split(";")[0]; } } } catch {} }
+    return out;
+  });
+
   ctx.handle("legacyIdentity", () => {
     try {
       const text = fs.readFileSync(legacyKeyPath(), "utf8");

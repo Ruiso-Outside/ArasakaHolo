@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.7.0";
+  const VERSION = "2.8.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -45,6 +45,10 @@
   S.settings.muted = S.settings.muted || {};
   S.blocked = new Set();
   S.thread = null;
+  S.pre = {};                                   // nick -> chave semanal (conferida) para privadas com sigilo futuro
+  S.verified = store.get("holo.verified", {});  // nick -> chave conferida pessoalmente (QR ou números)
+  S.drafts = store.get("holo.drafts", {});      // rascunho por conversa
+  S.settings.folders = S.settings.folders || []; // pastas de salas: [{ name, rids: [], open }]
   // aparência: tema escolhido (vale antes de entrar também)
   const THEMES = { arasaka: "Arasaka (vermelho)", militech: "Militech (azul)", netrunner: "Netrunner (verde)", contraste: "Alto contraste" };
   document.documentElement.dataset.theme = THEMES[S.settings.theme] ? S.settings.theme : "arasaka";
@@ -156,6 +160,7 @@
     }
     if (ch.typing) ch.typing.delete(m.n);
     if (ch.kind === "dm" && !m.sys) saveDms();
+    if (m.evt) scheduleReminder(ch, m);
     setTitle();
     if (m.th) { threadReply(ch, m); if (ch.cid !== S.cur || !here) renderLists(); }
     else if (ch.cid === S.cur && here) appendMsg(ch, m); else { renderLists(); if (ch.cid === S.cur) renderChanbar(); }
@@ -198,6 +203,16 @@
       }
       return true;
     }
+    if (x.rsvp && typeof x.rsvp === "object") {
+      const m = findMsg(ch, String(x.rsvp.id || ""));
+      if (m && m.evt && ["sim", "talvez", "nao"].includes(x.rsvp.s)) {
+        m.rsvp = m.rsvp || {};
+        for (const k of Object.keys(m.rsvp)) if (low(k) === low(b.n)) delete m.rsvp[k];
+        m.rsvp[b.n] = x.rsvp.s;
+        msgChanged(ch, m); scheduleReminder(ch, m);
+      }
+      return true;
+    }
     if (typeof x.rd === "string") {     // "lida": a outra pessoa viu até a minha mensagem x.rd
       if (ch.kind === "dm" && !o.mine) {
         const i = ch.msgs.findIndex((m) => m.id === x.rd && m.mine);
@@ -227,16 +242,18 @@
     if (x) extra.x = x;
     if (ch.kind === "room") {
       const chan = opts.chan || curChan(ch).id;
-      S.net.send({ op: "msg", room: ch.rid, chan, blob: C.sealRoom(ch.key, S.id, text, ttl, extra, chan), ttl, ...(opts.live ? { live: true } : {}) });
+      S.net.send({ op: "msg", room: ch.rid, chan, blob: C.sealRoom(ch.key, S.id, text, ttl, extra, chan), ttl, ...(opts.live ? { live: true } : {}), ...(opts.act ? { act: 1 } : {}) });
       return { id: extra.id, p: extra.p };
     }
     if (!ch.pk) { if (!opts.live) toast("Ainda buscando a chave dessa pessoa", "err"); return null; }
-    const ref = S.net.send({ op: "dm", to: ch.name, blob: C.sealDm(S.id, ch.pk, text, ttl, extra), ...(opts.live ? { live: true, quiet: true } : {}) });
+    const pre = S.pre[low(ch.name)];
+    const blob = pre && pre.pk === ch.pk && !opts.live ? C.sealDm3(S.id, ch.pk, pre, text, ttl, extra) : C.sealDm(S.id, ch.pk, text, ttl, extra);
+    const ref = S.net.send({ op: "dm", to: ch.name, blob, ...(opts.live ? { live: true, quiet: true } : {}), ...(x && !x.f && !x.poll && !x.re && !x.th && !x.evt ? { act: 1 } : {}) });
     return { id: extra.id, p: extra.p, ref };
   }
   // reação, edição e exclusão: na privada o servidor não devolve a minha cópia, então aplico aqui também
   function act(ch, m, x, text = "") {
-    const r = sendRaw(ch, text, 0, x, { chan: m.chan || "main" });
+    const r = sendRaw(ch, text, 0, x, { chan: m.chan || "main", act: true });
     if (r && ch.kind === "dm") applyX(ch, { x, n: S.id.nick, k: S.id.pkB64, t: text }, { mine: true, chan: "main" });
   }
   function toggleReact(ch, m, e) {
@@ -394,7 +411,7 @@
     const fb = $("#fileBtn"); fb.disabled = true; fb.classList.add("busy");
     toast(`Enviando ${nm} (${fmtSize(bytes.length)})...`);
     try {
-      const r = await transport({ op: "file_put", token: S.net.token, data: sealed.data, ttl: +$("#ttl").value || 0 }, 180000);
+      const r = await transport({ op: "file_put", token: S.net.token, data: sealed.data, ttl: +$("#ttl").value || 0, ...(ch.kind === "room" ? { room: ch.rid } : {}) }, 180000);
       if (!r || r.op === "error") throw new Error((r && r.msg) || "o servidor recusou o arquivo");
       const input = $("#input"), cap = input.value; input.value = ""; input.style.height = "";
       if (IMG_RE.test(ty)) S.fileUrls.set(r.id, URL.createObjectURL(new Blob([bytes], { type: ty })));
@@ -530,6 +547,7 @@
   }
   function pollDialog() {
     const ch = S.chans.get(S.cur); if (!ch) return;
+    if (!mayPost(ch, "polls")) return toast("Nesta sala, só cargos com permissão criam enquetes", "err");
     modal(`<h2>📊 Nova enquete</h2><label class="field">Pergunta<input id="pq" maxlength="200" placeholder="Que horas a gente joga?"></label>
       <div id="pos">${[0, 1, 2].map((i) => `<label class="field">Opção ${i + 1}<input class="po" maxlength="80"></label>`).join("")}</div>
       <div class="row"><button class="btn sm" id="padd">+ OPÇÃO</button><label class="check"><input type="checkbox" id="pm"> Pode escolher mais de uma</label></div>
@@ -608,14 +626,15 @@
     const pop = document.createElement("div"); pop.className = "rxpop emopop";
     const mine = ch.emojis ? [...ch.emojis] : [];
     pop.innerHTML = REACTS.map((e) => `<button type="button" data-ins="${e}">${e}</button>`).join("") + mine.map(([n, e]) => `<button type="button" data-ins=":${n}:" title=":${n}:"><img class="emo" src="${e.url}" alt=":${n}:"></button>`).join("")
-      + '<button type="button" data-poll="1" title="Criar enquete">📊</button>'
+      + '<button type="button" data-poll="1" title="Criar enquete">📊</button><button type="button" data-evt="1" title="Criar evento">📅</button>'
       + (ch.kind === "room" && can(ch, "room") ? '<button type="button" data-addemo="1" title="Adicionar emoji da sala">＋</button>' : "");
     document.body.appendChild(pop);
     const rc = $("#emoBtn").getBoundingClientRect();
     pop.style.top = Math.max(8, rc.top - pop.offsetHeight - 6) + "px";
     pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, rc.left)) + "px";
     pop.querySelectorAll("[data-ins]").forEach((x) => x.onclick = () => { const i = $("#input"), pos = i.selectionStart ?? i.value.length; i.value = i.value.slice(0, pos) + x.dataset.ins + " " + i.value.slice(pos); i.focus(); i.selectionStart = i.selectionEnd = pos + x.dataset.ins.length + 1; pop.remove(); });
-    pop.querySelector("[data-poll]").onclick = () => { pop.remove(); pollDialog(); };
+    pop.querySelector("[data-poll]").onclick = () => { if (!mayPost(ch, "polls")) { pop.remove(); return toast("Nesta sala, só cargos com permissão criam enquetes", "err"); } pop.remove(); pollDialog(); };
+    pop.querySelector("[data-evt]").onclick = () => { pop.remove(); eventDialog(); };
     const ad = pop.querySelector("[data-addemo]"); if (ad) ad.onclick = () => { pop.remove(); roomSettings(ch, "emojis"); };
     setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!pop.contains(ev.target) && ev.target.id !== "emoBtn") { pop.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }
@@ -688,6 +707,266 @@
     document.querySelectorAll("#chanbar .vm[data-vn]").forEach((el) => { const n = el.dataset.vn; const lv = low(n) === low(S.id.nick) ? (c.muted || (c.ptt && !c.talking) ? 0 : c.level) : ((c.peers.get(n) || {}).level || 0); el.classList.toggle("talk", lv > 0.04); });
   }
 
+  // ------------------------------------------------------------------ 2.8
+  // chaves semanais (sigilo futuro): as minhas ficam no servidor cifradas com a chave da conta; uma nova por semana
+  async function loadPrekeys() {
+    const rr = await ask({ op: "prekeys_mine" }, "prekeys_mine");
+    if (!rr || rr.op !== "prekeys_mine") return;
+    const sk = C.syncKey(S.id), map = new Map();
+    let newest = 0;
+    for (const k of rr.list || []) { const b = C.openKeyed(sk, k.box); if (b && b.length === 32) { map.set(k.id, b); newest = Math.max(newest, k.at || 0); } }
+    if (Date.now() / 1000 - newest > 7 * 86400) {
+      const nk = C.newPrekey(S.id);
+      const put = await ask({ op: "prekey_put", id: nk.id, pub: nk.pub, sig: nk.sig, box: C.sealKeyed(sk, nk.sk) }, "prekey_set");
+      if (put.op !== "error") map.set(nk.id, nk.sk);
+      // só as 3 últimas valem (o servidor apaga as outras): esquece aqui também
+      const keep = new Set([...((rr.list || []).slice(-2)).map((k) => k.id), nk.id]);
+      for (const id of [...map.keys()]) if (!keep.has(id)) map.delete(id);
+    }
+    C.setPrekeys(map);
+  }
+  const fpOf = (pk) => C.fingerprint(C.ub64(pk));
+  const isVerified = (nick) => { const n = low(nick); return !!S.verified[n] && S.verified[n] === S.keys[n]; };
+  function verifyDialog(ch) {
+    const mine = C.fingerprint(S.id.pk), theirs = ch.pk ? fpOf(ch.pk) : "?";
+    const base = MODULE ? DEFAULT_SERVER : location.origin + "/";
+    const link = `${base}#verificar=${encodeURIComponent(S.id.nick)}:${mine.replace(/ /g, "")}`;
+    let qr = ""; try { const q = window.qrcode(0, "M"); q.addData(link); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch {}
+    modal(`<h2>Verificar ${esc(ch.name)}</h2>
+      <p class="mute">Confira pessoalmente (ou por vídeo) que ninguém está no meio. Dois jeitos:</p>
+      <div class="verify"><div><h4>1. QR code</h4><div class="qr">${qr}</div><p class="mute small">Peça para ${esc(ch.name)} apontar a câmera do celular para este código (com o Holo aberto e logado no celular de ${esc(ch.name)}). O Holo do outro lado confere sozinho.</p></div>
+      <div><h4>2. Números</h4><p class="mute small">A sua impressão digital:</p><p class="fp">${esc(mine)}</p><p class="mute small">A de ${esc(ch.name)} (como chegou aqui):</p><p class="fp">${esc(theirs)}</p><p class="mute small">Leiam um para o outro. Se a de ${esc(ch.name)} bater com o que aparece no aparelho de ${esc(ch.name)}, marque abaixo.</p></div></div>
+      <div class="row end">${isVerified(ch.name) ? '<span class="verified">✔ verificado</span><button class="btn ghost" id="vfOff">DESMARCAR</button>' : '<button class="btn primary" id="vfOn">OS NÚMEROS BATEM: MARCAR COMO VERIFICADO</button>'}<button class="btn" data-close>Fechar</button></div>`, (box, close) => {
+      const on = $("#vfOn", box); if (on) on.onclick = () => { S.verified[low(ch.name)] = ch.pk; store.set("holo.verified", S.verified); close(); renderTop(); toast(`${ch.name} verificado ✔`, "ok"); };
+      const off = $("#vfOff", box); if (off) off.onclick = () => { delete S.verified[low(ch.name)]; store.set("holo.verified", S.verified); close(); renderTop(); };
+    }, { wide: true });
+  }
+  async function verifyFromLink(nick, fpHex) {
+    try {
+      const w = await whois(nick);
+      if (!w.pk) return toast(`${nick} não existe neste servidor`, "err");
+      const fp = fpOf(w.pk).replace(/ /g, "");
+      if (fp.toLowerCase() !== String(fpHex).toLowerCase()) return modal(`<h2>⚠ A chave NÃO bate</h2><p>O código lido diz que a chave de <b>${esc(nick)}</b> é outra. Não confie nesta conversa até entender o porquê (a conta pode ter sido recuperada, ou alguém está no meio).</p><div class="row end"><button class="btn" data-close>Entendi</button></div>`);
+      const pin = S.keys[low(nick)];
+      if (pin && pin !== w.pk) return toast(`A chave de ${nick} mudou: confira antes`, "err");
+      S.keys[low(nick)] = w.pk; savePins();
+      S.verified[low(nick)] = w.pk; store.set("holo.verified", S.verified);
+      toast(`${nick} verificado ✔ (a chave bate)`, "ok"); renderTop();
+    } catch (e) { toast(e.message, "err"); }
+  }
+
+  // formatação: **negrito**, *itálico*, ~~riscado~~, `código`, ```bloco```, ||spoiler||
+  function fmt(t) {
+    const parts = [];
+    const keep = (html) => { parts.push(html); return `\u0000${parts.length - 1}\u0000`; };
+    let x = String(t);
+    x = x.replace(/```([\s\S]{1,3000}?)```/g, (_, c) => keep(`<pre class="code">${esc(c.replace(/^\n/, ""))}</pre>`));
+    x = x.replace(/`([^`\n]{1,300})`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
+    x = x.replace(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => keep(`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer nofollow">${esc(u)}</a>`));
+    x = esc(x);
+    x = x.replace(/\|\|(.{1,500}?)\|\|/g, '<span class="spoiler" title="Spoiler: clique para ver">$1</span>')
+      .replace(/\*\*(?!\s)(.{1,500}?)(?<!\s)\*\*/g, "<b>$1</b>")
+      .replace(/~~(?!\s)(.{1,500}?)(?<!\s)~~/g, "<s>$1</s>")
+      .replace(/(^|[\s(])\*(?![\s*])([^*\n]{1,300}?)(?<!\s)\*(?=$|[\s.,!?)])/g, "$1<i>$2</i>")
+      .replace(/(^|[\s(])_(?![\s_])([^_\n]{1,300}?)(?<!\s)_(?=$|[\s.,!?)])/g, "$1<i>$2</i>")
+      .replace(/\n/g, "<br>");
+    return x.replace(/\u0000(\d+)\u0000/g, (_, i) => parts[+i]);
+  }
+
+  // galeria: setas para passar entre as imagens da conversa
+  function galleryList() {
+    const ch = S.chans.get(S.cur); if (!ch) return [];
+    return shownMsgs(ch).filter((m) => m.f && IMG_RE.test(m.f.ty) && !m.deleted).map((m) => m.f);
+  }
+  async function viewImageAt(f) {
+    const list = galleryList(); let i = Math.max(0, list.findIndex((x) => x.id === f.id));
+    const show = async (box) => {
+      const cur = list[i]; if (!cur) return;
+      if (!S.fileUrls.has(cur.id)) { try { const bytes = await fetchFile(cur); S.fileUrls.set(cur.id, URL.createObjectURL(new Blob([bytes], { type: cur.ty }))); } catch {} }
+      $("#gImg", box).src = S.fileUrls.get(cur.id) || "";
+      $("#gInfo", box).textContent = `${i + 1} de ${list.length} · ${cur.nm} · ${fmtSize(cur.sz)}`;
+      $("#gPrev", box).disabled = i <= 0; $("#gNext", box).disabled = i >= list.length - 1;
+    };
+    modal(`<div class="imgview gallery"><button class="gnav" id="gPrev" title="Anterior (←)">‹</button><img id="gImg" alt=""><button class="gnav" id="gNext" title="Próxima (→)">›</button></div>
+      <div class="row end"><span class="grow mute small" id="gInfo"></span><button class="btn" id="gDl">BAIXAR</button><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
+      $("#gPrev", box).onclick = () => { if (i > 0) { i--; show(box); } };
+      $("#gNext", box).onclick = () => { if (i < list.length - 1) { i++; show(box); } };
+      $("#gDl", box).onclick = () => saveFile(list[i]);
+      const key = (e) => { if ($("#modal").hidden) return document.removeEventListener("keydown", key); if (e.key === "ArrowLeft") $("#gPrev", box).click(); if (e.key === "ArrowRight") $("#gNext", box).click(); };
+      document.addEventListener("keydown", key);
+      let sx = null; const im = $("#gImg", box);
+      im.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; }, { passive: true });
+      im.addEventListener("touchend", (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (dx > 50) $("#gPrev", box).click(); else if (dx < -50) $("#gNext", box).click(); });
+      show(box);
+    }, { wide: true });
+  }
+
+  // rascunho por conversa
+  function saveDraft() {
+    const cid = S.cur; if (!S.chans.has(cid)) return;
+    const v = $("#input").value;
+    if (v && !S.editing) S.drafts[cid] = v; else delete S.drafts[cid];
+    store.set("holo.drafts", S.drafts);
+  }
+
+  // eventos da sala: data, hora e quem vai; lembrete 15 min antes (com o Holo aberto)
+  const cleanEvt = (x) => { const e = x && x.evt; if (!e || typeof e !== "object") return null; const at = +e.at; return at > 0 ? { t: String(e.t || "").slice(0, 120), at, d: String(e.d || "").slice(0, 500) } : null; };
+  function evtHtml(m) {
+    const r0 = m.rsvp || {}, yes = Object.keys(r0).filter((k) => r0[k] === "sim"), maybe = Object.keys(r0).filter((k) => r0[k] === "talvez");
+    const mine = (Object.entries(r0).find(([k]) => low(k) === low(S.id.nick)) || [])[1] || "";
+    const past = m.evt.at < Date.now();
+    return `<div class="evt ${past ? "past" : ""}"><div class="evt-when">📅 ${esc(new Date(m.evt.at).toLocaleString("pt-BR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }))}</div>
+      <div class="evt-t">${esc(m.evt.t)}</div>${m.evt.d ? `<div class="evt-d">${fmt(m.evt.d)}</div>` : ""}
+      <div class="evt-who"><span title="${esc(yes.join(", "))}">✔ ${yes.length} vão</span> · <span title="${esc(maybe.join(", "))}">? ${maybe.length} talvez</span></div>
+      ${past ? '<div class="mute small">já aconteceu</div>' : `<div class="row">${[["sim", "VOU"], ["talvez", "TALVEZ"], ["nao", "NÃO VOU"]].map(([k, t]) => `<button type="button" class="btn sm ${mine === k ? "primary" : ""}" data-rsvp="${k}">${t}</button>`).join("")}</div>`}</div>`;
+  }
+  const reminders = new Map();
+  function scheduleReminder(ch, m) {
+    const mine = (Object.entries(m.rsvp || {}).find(([k]) => low(k) === low(S.id.nick)) || [])[1];
+    clearTimeout(reminders.get(m.id)); reminders.delete(m.id);
+    const when = m.evt.at - 15 * 60000 - Date.now();
+    if ((mine === "sim" || mine === "talvez") && when > 0 && when < 2 ** 31 - 1) reminders.set(m.id, setTimeout(() => { toast(`Em 15 min: ${m.evt.t}`, "ok"); beep("ring"); if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification("Evento em 15 min", { body: m.evt.t, icon: "assets/holo-192.png" }); } catch {} } }, when));
+  }
+  function eventDialog() {
+    const ch = S.chans.get(S.cur); if (!ch) return;
+    const d0 = new Date(Date.now() + 86400000); d0.setMinutes(0, 0, 0);
+    const local = new Date(d0.getTime() - d0.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    modal(`<h2>📅 Novo evento</h2><label class="field">O quê<input id="et" maxlength="120" placeholder="Jogatina de sexta"></label>
+      <label class="field">Quando<input id="ea" type="datetime-local" value="${local}"></label>
+      <label class="field">Detalhes (opcional)<textarea id="ed" rows="2" maxlength="500"></textarea></label>
+      <div class="row end"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="ego">CRIAR</button></div>`, (box, close) => {
+      $("#ego", box).onclick = () => {
+        const t = $("#et", box).value.trim(), at = new Date($("#ea", box).value).getTime();
+        if (!t || !(at > Date.now())) return toast("Dê um nome e uma data no futuro", "err");
+        const ch2 = S.chans.get(S.cur); if (!ch2) return;
+        const evt = { t, at, d: $("#ed", box).value.trim() };
+        const rr = sendRaw(ch2, `📅 ${t}`, 0, { evt });
+        if (rr && ch2.kind === "dm") addMsg(ch2, { id: rr.id, n: S.id.nick, k: S.id.pkB64, t: `📅 ${t}`, ts: Math.floor(Date.now() / 1000), ttl: 0, p: rr.p, mine: true, at: Date.now(), trust: "ok", ref: rr.ref, status: "enviando", evt });
+        close();
+      };
+    });
+  }
+
+  // denúncias: cópia cifrada (com a chave da sala) para quem modera
+  async function reportMsg(ch, m) {
+    const why = prompt(`Denunciar a mensagem de ${m.n} para quem modera ${ch.name}. Motivo:`, "");
+    if (why === null) return;
+    const blob = C.sealRoom(ch.key, S.id, why.slice(0, 300), 0, { x: { rep: { id: m.id, n: m.n, k: m.k, t: (m.t || (m.f ? "📎 " + m.f.nm : "")).slice(0, 1500), at: m.at, chan: m.chan || "main" } } }, "main");
+    const rr = await ask({ op: "room_report", room: ch.rid, blob }, "room_done");
+    if (rr.op === "error") return toast(rr.msg, "err");
+    toast("Denúncia enviada para a moderação da sala", "ok");
+  }
+  async function reportsTab(ch, body, err) {
+    const rr = await ask({ op: "room_reports", room: ch.rid }, "room_reports");
+    if (err(rr)) return;
+    const list = (rr.list || []).slice().reverse();
+    body.innerHTML = list.length ? list.map((q) => {
+      const b = C.openRoom(ch.key, q.b, "main"), rp = b && b.x && b.x.rep || {};
+      return `<div class="pin"><div class="row"><b>${esc(rp.n || "?")}</b><span class="mute small">denunciado por ${esc(q.by)} · ${esc(new Date(q.at * 1000).toLocaleString("pt-BR"))}</span></div>
+        <div class="text">${b ? fmt(rp.t || "") : '<span class="mute">não deu para abrir</span>'}</div><p class="small">Motivo: ${b ? esc(b.t || "(sem motivo)") : ""}</p>
+        <div class="row"><button class="btn sm" data-pf="${esc(rp.n || "")}">VER PERFIL / MODERAR</button><button class="btn sm ghost" data-rdel="${esc(q.id)}">RESOLVIDA (APAGAR)</button></div></div>`; }).join("") : '<p class="mute">Nenhuma denúncia.</p>';
+    body.querySelectorAll("[data-rdel]").forEach((x) => x.onclick = async () => { await ask({ op: "room_report_del", room: ch.rid, id: x.dataset.rdel }, "room_reports"); reportsTab(ch, body, err); });
+    body.querySelectorAll("[data-pf]").forEach((x) => x.onclick = () => { if (x.dataset.pf) personMenu(x.dataset.pf); });
+  }
+
+  // quem pode o quê na sala (arquivos, enquetes) e modo lento
+  const restricted = (ch, what) => !!(ch && ch.kind === "room" && (st(ch).restrict || {})[what]);
+  const mayPost = (ch, what, nick = S.id.nick) => !restricted(ch, what) || roomPerms(ch, nick).includes(what);
+  function composerPerms() {
+    const ch = S.chans.get(S.cur);
+    const files = !ch || mayPost(ch, "files"), polls = !ch || mayPost(ch, "polls");
+    $("#fileBtn").hidden = !files; $("#micBtn").hidden = !files;
+    $("#pollBtn").classList.toggle("off", !polls);
+    const c = ch && ch.kind === "room" ? curChan(ch) : null;
+    $("#slowTag").hidden = !(c && c.slow > 0 && !can(ch, "slow"));
+    if (c && c.slow) $("#slowTag").textContent = `🐢 ${c.slow >= 60 ? Math.round(c.slow / 60) + " min" : c.slow + " s"}`;
+  }
+
+  // pastas de salas (só neste aparelho)
+  function folderOf(rid) { return S.settings.folders.find((f) => f.rids.includes(rid)) || null; }
+  function setFolder(rid, name) {
+    for (const f of S.settings.folders) f.rids = f.rids.filter((x) => x !== rid);
+    if (name) { let f = S.settings.folders.find((x) => low(x.name) === low(name)); if (!f) { f = { name: name.slice(0, 30), rids: [], open: true }; S.settings.folders.push(f); } f.rids.push(rid); }
+    S.settings.folders = S.settings.folders.filter((f) => f.rids.length);
+    saveSettings(); renderLists();
+  }
+
+  // trava com PIN (e digital/Windows Hello, quando o aparelho deixa): a chave fica cifrada no aparelho
+  async function lockSet(pin) {
+    const salt = C.newSalt();
+    const key = C.pinKey(pin, salt);
+    const id = S.id;
+    store.set("holo.lock", { nick: id.nick, salt, box: C.sealKeyed(key, id.seed), tries: 0, mins: (store.get("holo.lock", {}) || {}).mins || 5 });
+    store.del("holo.id");
+  }
+  function lockOff() { store.del("holo.lock"); if (S.id) store.set("holo.id", { nick: S.id.nick, seed: C.b64(S.id.seed) }); }
+  const bioOk = () => !MODULE && window.PublicKeyCredential && window.isSecureContext;
+  async function bioEnroll() {
+    const L = store.get("holo.lock", null); if (!L) throw new Error("Ligue o PIN primeiro");
+    const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
+    const cred = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: "ARASAKA HOLO" }, user: { id: rnd(16), name: S.id.nick, displayName: S.id.nick },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }, extensions: { prf: {} }, timeout: 60000 } });
+    if (!cred || !(cred.getClientExtensionResults().prf || {}).enabled) throw new Error("Este aparelho não deixa usar a digital/Windows Hello para guardar a chave (falta a extensão PRF). Use só o PIN.");
+    const salt = rnd(32);
+    const key = await bioKey(new Uint8Array(cred.rawId), salt);
+    L.bio = { cid: C.b64(new Uint8Array(cred.rawId)), salt: C.b64(salt), box: C.sealKeyed(key, S.id.seed) };
+    store.set("holo.lock", L);
+  }
+  async function bioKey(cid, salt) {
+    const a = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: "public-key", id: cid }], userVerification: "required", extensions: { prf: { eval: { first: salt } } }, timeout: 60000 } });
+    const out = (((a && a.getClientExtensionResults().prf) || {}).results || {}).first;
+    if (!out) throw new Error("a digital não devolveu a chave");
+    return new Uint8Array(out).slice(0, 32);
+  }
+  function lockScreen(L) {
+    $("#gate").hidden = true; $("#app").hidden = true;
+    const el = document.createElement("div"); el.className = "lockscreen"; el.id = "lock";
+    el.innerHTML = `<form class="lock-box" id="lockForm"><div class="lock-ic">🔒</div><h2>HOLO BLOQUEADO</h2><p class="mute">${esc(L.nick)} · digite o PIN</p>
+      <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN">
+      <div class="err" id="lockErr" hidden></div>
+      <button class="btn primary" type="submit">DESBLOQUEAR</button>
+      ${L.bio && bioOk() ? '<button class="btn" type="button" id="lockBio">USAR DIGITAL / WINDOWS HELLO</button>' : ""}
+      <button class="link" type="button" id="lockForgot">Esqueci o PIN (entrar com nick e senha)</button></form>`;
+    document.body.appendChild(el);
+    const go = (seed) => { el.remove(); L.tries = 0; store.set("holo.lock", L); start(C.identityFromSeed(L.nick, seed)); };
+    const errT = (t) => { const e = $("#lockErr"); e.textContent = t; e.hidden = !t; };
+    $("#lockForm").onsubmit = (e) => {
+      e.preventDefault();
+      const pin = $("#lockPin").value;
+      const seed = C.openKeyed(C.pinKey(pin, L.salt), L.box);
+      if (seed && seed.length === 32) return go(seed);
+      L.tries = (L.tries || 0) + 1; store.set("holo.lock", L);
+      if (L.tries >= 10) { store.del("holo.lock"); store.set("holo.notice", "PIN errado 10 vezes: a chave guardada neste aparelho foi apagada. Entre com nick e senha."); return location.reload(); }
+      errT(`PIN errado (${10 - L.tries} tentativas antes de apagar a chave deste aparelho)`); $("#lockPin").value = "";
+    };
+    const bb = $("#lockBio"); if (bb) bb.onclick = async () => { try { const seed = C.openKeyed(await bioKey(C.ub64(L.bio.cid), C.ub64(L.bio.salt)), L.bio.box); if (seed) go(seed); else errT("Não deu: use o PIN"); } catch (e) { errT(e.message || "Não deu: use o PIN"); } };
+    $("#lockForgot").onclick = () => { if (!confirm("Apagar a chave guardada neste aparelho e entrar com nick e senha?")) return; store.del("holo.lock"); el.remove(); gate(); };
+    setTimeout(() => $("#lockPin").focus(), 50);
+  }
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    const L = store.get("holo.lock", null);
+    if (!L || !S.id) return;
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > (L.mins || 5) * 60000) location.reload();   // a chave sai da memória: volta a pedir o PIN
+  });
+
+  // prévia de link (só na Central: o motor busca a página no seu PC; o servidor não vê o link)
+  async function linkPreview(text) {
+    if (!MODULE) return null;
+    const u = (String(text).match(/\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/) || [])[0];
+    if (!u) return null;
+    try {
+      const rr = await Promise.race([window.piphin.invoke("preview", u), new Promise((res) => setTimeout(() => res(null), 4000))]);
+      const d = rr && rr.ok && rr.data; if (!d || !d.t) return null;
+      let i = "";
+      if (d.img) { try { const img = await loadImg(new Blob([C.ub64(d.img)], { type: d.imgType || "image/jpeg" })); const k = Math.min(1, 160 / Math.max(img.naturalWidth, img.naturalHeight)); const cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); i = cv.toDataURL("image/jpeg", 0.7); if (i.length > 12000) i = ""; } catch {} }
+      return { u, t: String(d.t).slice(0, 140), d: String(d.d || "").slice(0, 240), s: String(d.s || "").slice(0, 60), i };
+    } catch { return null; }
+  }
+  const cleanLp = (x) => { const l = x && x.lp; if (!l || typeof l !== "object" || !/^https?:\/\//.test(String(l.u))) return null; return { u: String(l.u).slice(0, 500), t: String(l.t || "").slice(0, 140), d: String(l.d || "").slice(0, 240), s: String(l.s || "").slice(0, 60), i: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(l.i || "")) ? String(l.i) : "" }; };
+  const lpHtml = (l) => `<a class="lp" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer nofollow">${l.i ? `<img src="${l.i}" alt="">` : ""}<div><small>${esc(l.s || new URL(l.u).host)}</small><b>${esc(l.t)}</b>${l.d ? `<span>${esc(l.d)}</span>` : ""}</div></a>`;
+
   // notificação no celular/PC mesmo com o Holo fechado (Web Push sem conteúdo: só "chegou mensagem privada")
   const pushOk = () => !MODULE && "serviceWorker" in navigator && "PushManager" in window && window.isSecureContext && !!S.vapid;
   const ub64u = (t) => { const b = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
@@ -719,6 +998,7 @@
     const waiters = S.pendingWhois.get(n) || [];
     S.pendingWhois.delete(n);
     if (ev.pk && !S.keys[n]) { S.keys[n] = ev.pk; savePins(); }
+    if (ev.pk && ev.pre && C.verifyPrekey(ev.pk, ev.pre)) S.pre[n] = { ...ev.pre, pk: ev.pk, got: Date.now() }; else if (ev.pk) delete S.pre[n];
     for (const w of waiters) w(ev);
     // revalida as mensagens que estavam esperando
     let changed = false;
@@ -763,10 +1043,11 @@
         S.pres = ev.pr || "on"; S.vapid = ev.vapid || ""; versionCheck(ev);
         S.blocked = new Set((ev.blocked || []).map(low)); S.blockedList = ev.blocked || [];
         setTimeout(syncPull, 1500);
+        setTimeout(() => loadPrekeys().catch(() => {}), 800);
         if (pushOk() && store.get("holo.push", false)) pushSet(true).catch(() => {});
         setTimeout(checkAccount, 500);
         if (ev.motd && ev.motd !== store.get("holo.motdSeen", "")) showBanner(`<span>📢 ${esc(ev.motd)}</span>`, "info"), store.set("holo.motdSeen", ev.motd);
-        if (ev.nick !== S.id.nick) { S.id.nick = ev.nick; store.set("holo.id", { nick: ev.nick, seed: C.b64(S.id.seed) }); }
+        if (ev.nick !== S.id.nick) { S.id.nick = ev.nick; if (!store.get("holo.lock", null)) store.set("holo.id", { nick: ev.nick, seed: C.b64(S.id.seed) }); }
         S.net.send({ op: "rooms" });
         for (const ch of S.chans.values()) if (ch.kind === "room") ch.members.clear();
         renderMe(); renderLists();
@@ -790,7 +1071,7 @@
         const ch = byRid(ev.room); if (!ch) return;
         ch.struct = ev.structure;
         ch.settings = { owner: ev.structure.owner, history: ev.structure.history, bans: ev.structure.bans || [] };
-        loadEmojis(ch);
+        loadEmojis(ch); if (ch.cid === S.cur) composerPerms();
         if (ev.muted && low(ev.muted) === low(S.id.nick)) toast(ev.mins ? `Você foi silenciado em ${ch.name} por ${ev.mins >= 1440 ? Math.round(ev.mins / 1440) + " dia(s)" : ev.mins >= 60 ? Math.round(ev.mins / 60) + " h" : ev.mins + " min"}` : `Você pode escrever de novo em ${ch.name}`, ev.mins ? "err" : "ok");
         if (ev.kicked) sys(ch, `${ev.by} ${ev.ban ? "baniu" : "tirou"} ${ev.kicked} da sala`);
         else if (ev.cleared) { const c = st(ch).channels.find((x) => x.id === ev.chan); addMsg(ch, { sys: true, chan: ev.chan === "*" ? ch.cur : ev.chan, t: `${ev.by} apagou o histórico guardado ${ev.chan === "*" ? "de todos os canais" : c ? "de #" + chName(ch, c) : ""}`, at: Date.now() }); }
@@ -879,11 +1160,13 @@
       }
       case "whois": return onWhois(ev);
       case "presence_set": S.pres = ev.pr || "on"; renderMe(); return;
+      case "report_new": { const ch = byRid(ev.room); if (ch) toast(`Nova denúncia em ${ch.name}: ⚙ da sala › Denúncias`, "err"); return; }
       case "gif_cfg": S.gif = ev.gif || null; $("#gifBtn").hidden = !S.gif; return;
       case "file_gone": return;
       case "error":
         if (ev.code === "offline") { const ch = S.chans.get("d:" + low(ev.to || "")); if (ch && !calls.active()) sys(ch, `${ev.to} está offline.`); return; }
         if (ev.code === "rate") return toast("Devagar: muitas mensagens seguidas", "err");
+        if (ev.code === "slow") return toast(`Modo lento: uma mensagem a cada ${ev.secs >= 60 ? Math.round(ev.secs / 60) + " min" : ev.secs + " s"} neste canal`, "err");
         if (ev.code === "muted") return toast(ev.until ? `Você está silenciado nesta sala até ${fmtTime(ev.until * 1000)}` : ev.msg, "err");
         if (ev.code === "banned") { const ch = byRid(ev.room); if (ch) { S.chans.delete(ch.cid); saveRooms(); if (S.cur === ch.cid) select("lobby"); else renderLists(); } return toast("Você foi banido dessa sala", "err"); }
         return toast(ev.msg || "erro do servidor", "err");
@@ -899,10 +1182,11 @@
     if (hist && b.ttl && Date.now() / 1000 - b.ts > b.ttl) return;
     const f = cleanFile(b.x);
     if (!b.t && !f) return;
-    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, chan, re: cleanRe(b.x), f, th: cleanTh(ch, b.x), poll: cleanPoll(b.x), blk: !mine && S.blocked.has(low(b.n)), at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
+    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, chan, re: cleanRe(b.x), f, th: cleanTh(ch, b.x), poll: mine || mayPost(ch, "polls", b.n) ? cleanPoll(b.x) : null, evt: cleanEvt(b.x), lp: cleanLp(b.x), blk: !mine && S.blocked.has(low(b.n)), at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
   }
   function handleDm(ev) {
     const b = C.openDm(S.id, ev.from_pk, ev.blob);
+    if (b && b.gone) { if (!S.blocked.has(low(ev.from))) { const ch = dmChannel(ev.from, ev.from_pk); addMsg(ch, { sys: true, t: `Uma privada antiga de ${ev.from} não abre mais: a chave semanal dela já foi apagada (sigilo futuro).`, at: Date.now() }); } return; }
     if (!b || low(b.n) !== low(ev.from)) return;
     const pin = S.keys[low(ev.from)];
     if (pin && pin !== ev.from_pk) { keyChanged(ev.from, ev.from_pk).then((okk) => { if (okk) handleDm(ev); else toast(`A chave de ${ev.from} mudou sem recuperação registrada: mensagem ignorada.`, "err"); }); return; }
@@ -910,11 +1194,11 @@
     if (!S.replay.fresh(b)) return;   // depois da chave: a mensagem que esperou a confirmação da chave nova não conta como repetida
     if (b.d) { if (b.d.call) calls.onSignal(ev.from, b.d, null); return; }
     if (S.blocked.has(low(ev.from))) return;
-    if (b.x && (b.x.ty || b.x.rx || b.x.ed || b.x.del || b.x.vote || b.x.rd)) { const ch0 = S.chans.get("d:" + low(ev.from)); if (ch0) applyX(ch0, b, { hist: !!ev.stored, chan: "main", mine: false }); return; }
+    if (b.x && (b.x.ty || b.x.rx || b.x.ed || b.x.del || b.x.vote || b.x.rd || b.x.rsvp)) { const ch0 = S.chans.get("d:" + low(ev.from)); if (ch0) applyX(ch0, b, { hist: !!ev.stored, chan: "main", mine: false }); return; }
     const f = cleanFile(b.x);
     if (!b.t && !f) return;
     const ch = dmChannel(ev.from, ev.from_pk);
-    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, re: cleanRe(b.x), f, th: cleanTh(ch, b.x), poll: cleanPoll(b.x), at: ev.stored ? b.ts * 1000 : Date.now(), trust: "ok", stored: !!ev.stored, late: !ev.stored && !C.Replay.onTime(b) });
+    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, re: cleanRe(b.x), f, th: cleanTh(ch, b.x), poll: cleanPoll(b.x), evt: cleanEvt(b.x), lp: cleanLp(b.x), at: ev.stored ? b.ts * 1000 : Date.now(), trust: "ok", stored: !!ev.stored, late: !ev.stored && !C.Replay.onTime(b) });
     renderLists();
     if (ch.cid === S.cur) sendRead(ch);
   }
@@ -972,6 +1256,11 @@
     if (file) x.f = file;
     S.replyTo = null; renderReplyBar();
     S.typingSent = 0;
+    delete S.drafts[ch.cid]; store.set("holo.drafts", S.drafts);
+    if (MODULE && !file && /https?:\/\//.test(text) && !x.lp) {
+      linkPreview(text).then((lp) => { if (lp) x.lp = lp; const r2 = sendRaw(ch, text, ttl, Object.keys(x).length ? x : null); if (r2 && ch.kind === "dm") addMsg(ch, { id: r2.id, n: S.id.nick, k: S.id.pkB64, t: text, ts: Math.floor(Date.now() / 1000), ttl, p: r2.p, mine: true, at: Date.now(), trust: "ok", ref: r2.ref, status: "enviando", re: x.re || null, lp: x.lp || null }); });
+      return;
+    }
     const r = sendRaw(ch, text, ttl, Object.keys(x).length ? x : null);
     if (r && ch.kind === "dm") addMsg(ch, { id: r.id, n: S.id.nick, k: S.id.pkB64, t: text, ts: Math.floor(Date.now() / 1000), ttl, p: r.p, mine: true, at: Date.now(), trust: "ok", ref: r.ref, status: "enviando", re: x.re || null, f: x.f || null });
   }
@@ -1029,7 +1318,7 @@
   // ------------------------------------------------------------------ tags globais e cargos das salas
   const GPERM_NAMES = { banner: "Banner no perfil", public_rooms: "Criar salas públicas (na lista)", users: "Gerenciar contas (desativar, apagar, duas etapas)", invites: "Convites sem limite e ver todos",
     moderate: "Moderar qualquer sala", motd: "Aviso para todos", tags: "Criar tags e dar tags" };
-  const RPERM_NAMES = { room: "Configurar a sala", channels: "Criar e editar canais", roles: "Criar e dar cargos", kick: "Expulsar", ban: "Banir", history: "Histórico (mudar e apagar)", announce: "Escrever em canais só de leitura" };
+  const RPERM_NAMES = { room: "Configurar a sala", channels: "Criar e editar canais", roles: "Criar e dar cargos", kick: "Expulsar, silenciar e ver denúncias", ban: "Banir", history: "Histórico (mudar e apagar)", announce: "Escrever em canais só de leitura", pin: "Fixar mensagens", files: "Mandar arquivos e áudios (quando a sala restringe)", polls: "Criar enquetes (quando a sala restringe)", slow: "Ignorar o modo lento" };
   const RPERMS = Object.keys(RPERM_NAMES);
   const tagDef = (id) => (S.tagDefs || []).find((t) => t.id === id);
   const myRank = () => Math.max(0, ...(S.myTags || []).map((i) => (tagDef(i) || {}).pos || 0));
@@ -1119,8 +1408,8 @@
   const HIST_OPTS = `<option value="off">Sem histórico</option><option value="1d">Guardar 1 dia</option><option value="7d">Guardar 7 dias</option><option value="30d">Guardar 30 dias</option><option value="forever">Guardar sempre (últimas 1000)</option>`;
   function roomSettings(ch, tab) {
     const s = st(ch);
-    const tabs = [["geral", "Geral"], ["canais", "Canais"], ["cargos", "Cargos"], ["membros", "Membros"], ["banidos", "Banidos"], ["emojis", "Emojis"]].filter(([k]) =>
-      k === "geral" || k === "emojis" || (k === "canais" && can(ch, "channels")) || (k === "cargos" && can(ch, "roles")) || (k === "membros" && ["roles", "kick", "ban"].some((p) => can(ch, p))) || (k === "banidos" && can(ch, "ban")));
+    const tabs = [["geral", "Geral"], ["canais", "Canais"], ["cargos", "Cargos"], ["membros", "Membros"], ["banidos", "Banidos"], ["emojis", "Emojis"], ["denuncias", `Denúncias${st(ch).reports_n ? ` (${st(ch).reports_n})` : ""}`]].filter(([k]) =>
+      k === "geral" || k === "emojis" || (k === "denuncias" && (can(ch, "kick") || can(ch, "ban"))) || (k === "canais" && can(ch, "channels")) || (k === "cargos" && can(ch, "roles")) || (k === "membros" && ["roles", "kick", "ban"].some((p) => can(ch, p))) || (k === "banidos" && can(ch, "ban")));
     tab = tab || "geral";
     S.rsOpen = { ch, tab };
     const listed = ch.pub || S.rooms.some((r) => low(r.name) === low(ch.name));
@@ -1130,6 +1419,7 @@
       $("#leave", box).onclick = () => { close(); leaveRoom(ch); };
       const body = $("#rsBody", box);
       const err = (r) => { if (r && r.op === "error") { toast(r.msg, "err"); return true; } return false; };
+      if (tab === "denuncias") { body.innerHTML = '<p class="mute">carregando...</p>'; reportsTab(ch, body, err); return; }
       if (tab === "emojis") {
         const list = ch.emojis ? [...ch.emojis] : [];
         body.innerHTML = `<p class="mute">Emojis desta sala: escreva <code>:nome:</code> na mensagem ou use o botão 😀. O nome e a imagem vão cifrados com a chave da sala.</p>
@@ -1143,6 +1433,9 @@
       if (tab === "geral") {
         const pubOk = (S.perms || []).includes("public_rooms") && can(ch, "room") && !ch.pw;
         body.innerHTML = `<label class="check"><input type="checkbox" id="muteChk" ${isMuted(ch) ? "checked" : ""}> 🔕 Silenciar esta sala neste aparelho (sem som e sem notificação; menções a você continuam avisando)</label>
+          <label class="field">📁 Pasta (só neste aparelho)<input id="foldIn" list="foldList" maxlength="30" placeholder="sem pasta" value="${esc((folderOf(ch.rid) || {}).name || "")}"><datalist id="foldList">${S.settings.folders.map((f) => `<option value="${esc(f.name)}">`).join("")}</datalist></label>
+          ${can(ch, "room") ? `<label class="check"><input type="checkbox" id="rsFiles" ${restricted(ch, "files") ? "checked" : ""}> Só cargos com a permissão "Mandar arquivos e áudios" mandam arquivos aqui</label>
+          <label class="check"><input type="checkbox" id="rsPolls" ${restricted(ch, "polls") ? "checked" : ""}> Só cargos com a permissão "Criar enquetes" criam enquetes aqui</label>` : ""}
           <div class="row"><button class="btn sm" id="invLink">COPIAR LINK DE CONVITE</button><span class="mute small">${ch.pw ? "O link leva a senha da sala: mande só para quem pode entrar." : "Quem abrir o link entra direto na sala."}</span></div>
           <p class="mute">${ch.pw ? "Sala com senha: só quem souber o nome e a senha encontra." : listed ? "Sala pública: aparece na lista." : "Sala sem senha fora da lista."} Dono: <b>${esc(s.owner)}</b>. Você: <b>${roomPerms(ch).length === RPERMS.length ? "pode tudo aqui" : roomPerms(ch).map((p) => RPERM_NAMES[p]).join(", ") || "membro"}</b>.</p>
           ${can(ch, "room") && !ch.pw ? `<label class="field">Assunto (aparece na lista)<input id="topic" maxlength="140" value="${esc(ch.topic)}"></label>` : ""}
@@ -1150,6 +1443,9 @@
           ${can(ch, "history") ? `<label class="field">Histórico padrão (canais novos e o #geral)<select id="hist">${HIST_OPTS}</select></label><div class="row"><button class="btn danger" id="clearAll">APAGAR O HISTÓRICO DE TODOS OS CANAIS</button></div>` : ""}
           ${can(ch, "room") || can(ch, "history") ? '<div class="row end"><button class="btn primary" id="save">SALVAR</button></div>' : ""}`;
         const h = $("#hist", body); if (h) h.value = s.history || "off";
+        $("#foldIn", body).onchange = (e) => { setFolder(ch.rid, e.target.value.trim()); toast(e.target.value.trim() ? `Sala na pasta ${e.target.value.trim()}` : "Sala fora das pastas", "ok"); };
+        const rsSave = async () => { if (err(await ask({ op: "room_restrict", room: ch.rid, files: $("#rsFiles", body).checked, polls: $("#rsPolls", body).checked }, "room_done"))) return; toast("Salvo", "ok"); };
+        if ($("#rsFiles", body)) { $("#rsFiles", body).onchange = rsSave; $("#rsPolls", body).onchange = rsSave; }
         $("#muteChk", body).onchange = (e) => { if (e.target.checked) S.settings.muted[ch.rid] = true; else delete S.settings.muted[ch.rid]; saveSettings(); renderLists(); };
         $("#invLink", body).onclick = async () => {
           const base = MODULE ? SERVER : location.origin + "/";
@@ -1204,16 +1500,18 @@
     type = c ? c.type : type;
     modal(`<h2>${c ? "Editar canal" : type === "voice" ? "Novo canal de voz" : "Novo canal de texto"}</h2>
       <label class="field">Nome<input id="cn" maxlength="40" value="${esc(c ? chName(ch, c) : "")}" placeholder="${type === "voice" ? "ex.: Bate-papo" : "ex.: anúncios"}"></label>
-      ${type === "text" ? `<label class="field">Histórico<select id="ch">${HIST_OPTS}</select></label><label class="check"><input type="checkbox" id="cro" ${c && c.ro ? "checked" : ""}> Só leitura (só escreve quem tem cargo com essa permissão, e o dono)</label>` : ""}
+      ${type === "text" ? `<label class="field">Histórico<select id="ch">${HIST_OPTS}</select></label><label class="check"><input type="checkbox" id="cro" ${c && c.ro ? "checked" : ""}> Só leitura (só escreve quem tem cargo com essa permissão, e o dono)</label>
+        <label class="field">🐢 Modo lento (uma mensagem por pessoa a cada…)<select id="cslow"><option value="0">Desligado</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option></select></label>` : ""}
       ${s.roles.length ? `<div class="field">Quem vê este canal<div class="rolechecks">${s.roles.map((r) => `<label class="check"><input type="checkbox" data-role="${esc(r.id)}" ${c && (c.roles || []).includes(r.id) ? "checked" : ""}> <span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span></label>`).join("")}</div><small class="mute">Nenhum marcado: todos da sala veem.</small></div>` : ""}
       <p class="mute small">O nome vai cifrado com a chave da sala: o servidor não lê.</p>
       <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${c ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
       const h = $("#ch", box); if (h) h.value = c ? (c.history || "off") : (s.history || "off");
+      const sl = $("#cslow", box); if (sl) sl.value = String((c && c.slow) || 0);
       $("#go", box).onclick = async () => {
         const name = $("#cn", box).value.trim();
         if (!name) return toast("Dê um nome ao canal", "err");
         const roles = [...box.querySelectorAll("[data-role]")].filter((x) => x.checked).map((x) => x.dataset.role);
-        const chan = { ...(c ? { id: c.id } : { type }), n: C.sealName(ch.key, name), roles, ...(type === "text" ? { history: h.value, ro: $("#cro", box).checked } : {}) };
+        const chan = { ...(c ? { id: c.id } : { type }), n: C.sealName(ch.key, name), roles, ...(type === "text" ? { history: h.value, ro: $("#cro", box).checked, slow: +$("#cslow", box).value } : {}) };
         const r = await ask({ op: "room_chan_save", room: ch.rid, chan }, "room_done");
         if (r.op === "error") return toast(r.msg, "err");
         close(); toast(c ? "Canal salvo" : "Canal criado", "ok");
@@ -1392,7 +1690,7 @@
 
   // ------------------------------------------------------------------ 2.5: GIFs (GIPHY)
   const GIF_RE = /^https:\/\/(media\d*|i)\.giphy\.com\/media\/[A-Za-z0-9_./-]+\.(gif|webp)(\?[A-Za-z0-9=&._-]*)?$/;
-  const textHtml = (t, ch) => { const u = String(t || "").trim(); return GIF_RE.test(u) ? `<img class="gif" src="${esc(u)}" alt="GIF" loading="lazy" decoding="async">` : emoHtml(linkify(t), ch); };
+  const textHtml = (t, ch) => { const u = String(t || "").trim(); return GIF_RE.test(u) ? `<img class="gif" src="${esc(u)}" alt="GIF" loading="lazy" decoding="async">` : emoHtml(fmt(t), ch); };
   const gifState = { q: "", off: 0, busy: false, timer: 0 };
   function gifToggle(force) {
     const pop = $("#gifPop");
@@ -1453,7 +1751,11 @@
     const item = (c) => `<button class="item ${c.cid === S.cur ? "active" : ""}" data-cid="${esc(c.cid)}">
       ${c.kind === "room" ? `<span class="ic">${c.pw ? "🔒" : "#"}</span>` : avatar(((c.msgs.filter((m) => !m.mine && m.p).at(-1) || {}).p || {}).a, ((c.msgs.filter((m) => !m.mine && m.p).at(-1) || {}).p || {}).c, c.name)}
       <span class="grow">${esc(c.name)}</span>${isMuted(c) ? '<span class="mute" title="Sala silenciada">🔕</span>' : ""}${c.ment ? '<em class="ment" title="Mencionaram você">@</em>' : ""}${inCall && ((inCall.kind === "room" && inCall.target === c.rid) || (inCall.kind === "dm" && low(inCall.target) === low(c.name))) ? '<span class="live">●</span>' : ""}${c.unread ? `<em>${c.unread}</em>` : ""}</button>`;
-    $("#roomList").innerHTML = rooms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
+    const loose = rooms.filter((c) => !folderOf(c.rid));
+    $("#roomList").innerHTML = (S.settings.folders.map((f, fi) => { const rs = rooms.filter((c) => f.rids.includes(c.rid)); if (!rs.length) return ""; const un = rs.reduce((a, c) => a + c.unread, 0);
+      return `<button class="folder" data-fold="${fi}"><span>${f.open ? "▾" : "▸"} 📁 ${esc(f.name)}</span>${!f.open && un ? `<em>${un}</em>` : ""}</button>${f.open ? `<div class="folder-in">${rs.map(item).join("")}</div>` : ""}`; }).join("")
+      + loose.map(item).join("")) || '<p class="empty-s">Nenhuma ainda</p>';
+    document.querySelectorAll("#roomList [data-fold]").forEach((b) => b.onclick = () => { const f = S.settings.folders[+b.dataset.fold]; f.open = !f.open; saveSettings(); renderLists(); });
     $("#dmList").innerHTML = dms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
     $("#navLobby").classList.toggle("active", S.cur === "lobby");
     $("#navAdmin").classList.toggle("active", S.cur === "admin");
@@ -1465,6 +1767,7 @@
 
   // ------------------------------------------------------------------ desenho: topo, conversa, membros
   function select(cid) {
+    if (S.cur !== cid) saveDraft();
     S.cur = S.chans.has(cid) ? cid : cid === "admin" && S.admin ? "admin" : cid === "settings" ? "settings" : cid === "friends" ? "friends" : "lobby";
     const ch = S.chans.get(S.cur);
     if (ch) { ch.unread = 0; ch.ment = 0; }
@@ -1476,6 +1779,9 @@
     if (ch && ch.kind === "room") { ch.cunread[ch.cur] = 0; ch.unread = Object.values(ch.cunread).reduce((a, b) => a + b, 0); }
     renderLists(); renderTop(); renderView(); renderMembers(); renderChanbar();
     renderTyping();
+    $("#input").value = (ch && S.drafts[ch.cid]) || ""; $("#input").style.height = ""; if ($("#input").value) $("#input").dispatchEvent(new Event("input"));
+    composerPerms();
+    if (ch && ch.kind === "dm" && ch.pk && (!S.pre[low(ch.name)] || Date.now() - S.pre[low(ch.name)].got > 30 * 60000)) whois(ch.name).then(() => { if (S.cur === ch.cid) renderTop(); });
     if (ch) { sendRead(ch); loadEmojis(ch); const mu = mutedUntil(ch, S.id.nick); if (mu) $("#input").placeholder = `Você está silenciado nesta sala até ${fmtTime(mu)}`; }
     if (ch && window.innerWidth > 700) $("#input").focus();
     if (S.cur === "lobby" && Date.now() - S.roomsAt > 10000 && S.net) S.net.send({ op: "rooms" });
@@ -1495,7 +1801,8 @@
     } else {
       const mine = c && c.kind === "dm" && low(c.target) === low(ch.name);
       const fp = ch.pk ? C.fingerprint(C.ub64(ch.pk)) : "";
-      $("#top").innerHTML = `${burger}<div class="grow"><h2>${esc(ch.name)}</h2><small title="Confira com a pessoa por outro meio">chave ${esc(fp)}</small></div>
+      const fsOn = S.pre[low(ch.name)] && S.pre[low(ch.name)].pk === ch.pk;
+      $("#top").innerHTML = `${burger}<div class="grow"><h2>${esc(ch.name)}${isVerified(ch.name) ? ' <span class="verified" title="Chave conferida pessoalmente">✔</span>' : ""}</h2><small title="Confira com a pessoa por outro meio">${fsOn ? '<span title="Sigilo futuro: estas privadas usam uma chave que troca toda semana">🔒 sigilo futuro</span> · ' : ""}chave ${esc(fp)} · <button class="link inline" id="vfBtn">${isVerified(ch.name) ? "verificado" : "verificar"}</button></small></div>
         ${calls.supported() ? `<button class="btn ${mine ? "danger" : ""}" id="callBtn">${mine ? (c.ringing ? "CANCELAR" : "DESLIGAR") : "LIGAR"}</button>` : ""}
         <button class="mini" id="searchBtn" title="Buscar nas mensagens (Ctrl+F)">🔍</button><button class="mini" id="dmMenu" title="Opções">⋯</button>`;
     }
@@ -1507,6 +1814,7 @@
     on("#burger", () => { $("#side").classList.add("open"); $("#scrim").hidden = false; });
     on("#searchBtn", () => $("#searchBar").hidden ? openSearch() : closeSearch());
     on("#pinsBtn", () => pinsDialog(ch));
+    on("#vfBtn", () => verifyDialog(ch));
     on("#membersBtn", () => { S.membersOpen = !membersVisible(); store.set("holo.members", S.membersOpen); renderMembers(); });
     on("#callBtn", async () => {
       const c = calls.active();
@@ -1572,10 +1880,11 @@
   const bodyHtml = (m) => m.deleted ? '<div class="text deleted">mensagem apagada</div>'
     : m.blk ? `<div class="text deleted blkmsg" data-unblk="1">mensagem de pessoa bloqueada <span class="link inline">mostrar</span></div>`
     : m.poll ? pollHtml(m)
-    : `${m.f ? fileHtml(m.f) : ""}${m.t ? `<div class="text">${textHtml(m.t, S.chans.get(S.cur))}${m.edited ? ' <span class="edited" title="Mensagem editada">(editada)</span>' : ""}</div>` : ""}`
+    : m.evt ? evtHtml(m)
+    : `${m.f ? fileHtml(m.f) : ""}${m.t ? `<div class="text">${textHtml(m.t, S.chans.get(S.cur))}${m.edited ? ' <span class="edited" title="Mensagem editada">(editada)</span>' : ""}</div>` : ""}${m.lp ? lpHtml(m.lp) : ""}`
       + (m.replies ? `<button type="button" class="thr" data-thr="1">💬 ${m.replies} ${m.replies === 1 ? "resposta" : "respostas"} no tópico</button>` : "");
   const reactHtml = (m) => m.rx && Object.keys(m.rx).length ? `<div class="reacts">${Object.entries(m.rx).map(([e, l]) => `<button class="react ${l.some((n) => low(n) === low(S.id.nick)) ? "me" : ""}" type="button" data-rx="${esc(e)}" title="${esc(l.join(", "))}">${esc(e)} <span>${l.length}</span></button>`).join("")}</div>` : "";
-  const actsHtml = (m) => m.deleted || m.blk ? "" : `<div class="acts"><button type="button" data-act="reply" title="Responder">↩</button><button type="button" data-act="react" title="Reagir">☺</button>${m.th ? "" : '<button type="button" data-act="thread" title="Responder num tópico">🧵</button>'}${(() => { const ch = S.chans.get(S.cur); return ch && ch.kind === "room" && can(ch, "announce") ? `<button type="button" data-act="pin" title="${isPinned(ch, m) ? "Desafixar" : "Fixar no canal"}">📌</button>` : ""; })()}${m.mine && m.k === S.id.pkB64 && !m.exp ? `${m.t || !m.f ? '<button type="button" data-act="edit" title="Editar">✎</button>' : ""}<button type="button" data-act="del" title="Apagar para todos">🗑</button>` : ""}</div>`;
+  const actsHtml = (m) => m.deleted || m.blk ? "" : `<div class="acts"><button type="button" data-act="reply" title="Responder">↩</button><button type="button" data-act="react" title="Reagir">☺</button>${m.th ? "" : '<button type="button" data-act="thread" title="Responder num tópico">🧵</button>'}${(() => { const ch = S.chans.get(S.cur); return ch && ch.kind === "room" && !m.mine ? '<button type="button" data-act="report" title="Denunciar para a moderação">⚑</button>' : ""; })()}${(() => { const ch = S.chans.get(S.cur); return ch && ch.kind === "room" && (can(ch, "pin") || can(ch, "announce")) ? `<button type="button" data-act="pin" title="${isPinned(ch, m) ? "Desafixar" : "Fixar no canal"}">📌</button>` : ""; })()}${m.mine && m.k === S.id.pkB64 && !m.exp ? `${m.t || !m.f ? '<button type="button" data-act="edit" title="Editar">✎</button>' : ""}<button type="button" data-act="del" title="Apagar para todos">🗑</button>` : ""}</div>`;
   function msgHtml(m, prev, noSep) {
     const newDay = !prev || dayKey(prev.at || 0) !== dayKey(m.at || Date.now());
     const sep = newDay && !noSep ? `<div class="daysep"><span>${esc(dayLabel(m.at || Date.now()))}</span></div>` : "";
@@ -1651,13 +1960,24 @@
     });
     v.querySelectorAll("[data-rx]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const m = msgOf(b); if (m) toggleReact(ch, m, b.dataset.rx); });
     v.querySelectorAll("[data-fdl]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const f = S.fileMeta.get(b.dataset.fdl); if (f) saveFile(f); });
-    v.querySelectorAll(".fimg[data-fid]").forEach((b) => b.onclick = () => { const f = S.fileMeta.get(b.dataset.fid); if (f) viewImage(f); });
+    v.querySelectorAll(".fimg[data-fid]").forEach((b) => b.onclick = () => { const f = S.fileMeta.get(b.dataset.fid); if (f) viewImageAt(f); });
+    v.querySelectorAll("[data-rsvp]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const m = msgOf(b); if (m && m.evt) act(ch, m, { rsvp: { id: m.id, s: b.dataset.rsvp } }); });
+    v.querySelectorAll(".spoiler").forEach((b) => b.onclick = (e) => { e.stopPropagation(); b.classList.add("open"); });
+    // celular: arrastar a mensagem para a direita responde
+    v.querySelectorAll(".msg[data-id]").forEach((el) => {
+      if (el.dataset.sw) return; el.dataset.sw = 1;
+      let x0 = null, y0 = 0;
+      el.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+      el.addEventListener("touchmove", (e) => { if (x0 == null) return; const dx = e.touches[0].clientX - x0; if (Math.abs(e.touches[0].clientY - y0) > 30) { x0 = null; el.style.transform = ""; return; } if (dx > 0) el.style.transform = `translateX(${Math.min(70, dx)}px)`; }, { passive: true });
+      el.addEventListener("touchend", (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; el.style.transform = ""; if (dx > 60) { const m = msgOf(el); if (m && !m.deleted) startReply(m); } });
+    });
     v.querySelectorAll("[data-act]").forEach((b) => b.onclick = (e) => {
       e.stopPropagation();
       const m = msgOf(b); if (!m) return;
       const a = b.dataset.act;
       if (a === "thread") openThread(ch, m);
       else if (a === "pin") pinMsg(ch, m, !isPinned(ch, m));
+      else if (a === "report") reportMsg(ch, m);
       else if (a === "reply") startReply(m);
       else if (a === "edit") startEdit(m);
       else if (a === "del") delMsg(ch, m);
@@ -1832,7 +2152,7 @@
   // ------------------------------------------------------------------ painel de administração
   async function renderAdmin(v) {
     const P = S.perms || [];
-    const tabsA = [["users", "Contas", P.includes("users") || P.includes("tags")], ["tags", "Tags", P.includes("tags")], ["invites", "Convites", P.includes("invites")], ["rooms", "Salas públicas", P.includes("moderate")], ["motd", "Aviso para todos", P.includes("motd")], ["gif", "GIFs", P.includes("motd") || P.includes("users")]].filter((x) => x[2]);
+    const tabsA = [["users", "Contas", P.includes("users") || P.includes("tags")], ["tags", "Tags", P.includes("tags")], ["invites", "Convites", P.includes("invites")], ["rooms", "Salas públicas", P.includes("moderate")], ["motd", "Aviso para todos", P.includes("motd")], ["gif", "GIFs", P.includes("motd") || P.includes("users")], ["saude", "Saúde e backup", P.some((x) => ["users", "motd", "moderate", "tags"].includes(x))]].filter((x) => x[2]);
     const tab = tabsA.some((x) => x[0] === S.adminTab) ? S.adminTab : (tabsA[0] || ["users"])[0];
     v.innerHTML = `<div class="lobby"><div class="tabs-row">${tabsA.map(([k, t]) => `<button class="btn ${k === tab ? "primary" : ""}" data-at="${k}">${t}</button>`).join("")}</div><div id="admBody"><p class="mute">carregando...</p></div></div>`;
     v.querySelectorAll("[data-at]").forEach((b) => b.onclick = () => { S.adminTab = b.dataset.at; renderAdmin(v); });
@@ -1863,6 +2183,37 @@
         body.innerHTML = r.list.length ? `<table class="adm"><thead><tr><th>Sala</th><th>Dono</th><th>Histórico</th><th>Pessoas</th><th></th></tr></thead><tbody>${r.list.map((x) => `<tr><td><b># ${esc(x.name)}</b><br><span class="mute small">${esc(x.topic)}</span></td><td>${esc(x.owner)}</td><td>${esc(HIST[x.history] || x.history)}</td><td>${x.count}</td>
           <td class="acts"><button class="btn sm danger" data-rd="${esc(x.name)}">TIRAR DA LISTA E APAGAR O HISTÓRICO</button></td></tr>`).join("")}</tbody></table>` : '<p class="mute">Nenhuma sala pública.</p>';
         body.querySelectorAll("[data-rd]").forEach((b) => b.onclick = async () => { if (!confirm(`Tirar ${b.dataset.rd} da lista e apagar o histórico guardado dela?`)) return; await ask({ op: "adm_room_del", name: b.dataset.rd }, "adm_done"); renderAdmin(v); });
+      } else if (tab === "saude") {
+        const h = await ask({ op: "adm_health" }, "adm_health");
+        if (h.op === "error") throw new Error(h.msg);
+        const mb = (b) => b >= 1048576 ? (b / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.round(b / 1024) + " KB";
+        const NAMES = { accounts: "Contas", history: "Histórico das salas", files: "Arquivos da conversa", media: "Fotos e banners", mail: "Privadas guardadas", sync: "Cópia das privadas", rooms: "Quem está em cada sala", roommeta: "Configuração das salas" };
+        const okc = (b) => b ? '<span class="ok-dot">✔</span>' : '<span class="bad-dot">✖</span>';
+        body.innerHTML = `<div class="health">
+          <section class="set-card"><h3>Agora</h3><div class="hgrid">
+            <div><b>${h.online}</b><span>pessoas online</span></div><div><b>${h.waiting}/${h.max_espera}</b><span>esperando mensagens (limite)</span></div>
+            <div><b>${h.peak}</b><span>pico de espera hoje</span></div><div><b>${h.short}</b><span>vezes que lotou hoje</span></div></div>
+            <p class="mute small">Quando lota, quem chega passa a buscar a cada 2–4 s (não derruba o site). Se lotar sempre, aumente <code>max_espera</code> no holo-config.php (com cuidado: cada um é um processo do PHP) ou diminua <code>poll_wait</code>.</p></section>
+          <section class="set-card"><h3>Servidor</h3><p>Holo ${esc(h.version)} (app mínimo ${esc(h.min_client)}) · PHP ${esc(h.php)} · memória ${esc(h.memory)} · envio máximo ${esc(h.post_max)}</p>
+            <p>${Object.entries(h.ext).map(([k, v]) => `${okc(v)} ${k}`).join(" &nbsp; ")} &nbsp; ${okc(h.push)} aviso no celular &nbsp; ${okc(h.gif)} GIFs</p></section>
+          <section class="set-card"><h3>Espaço</h3><table class="adm"><tbody>${Object.entries(h.disk).map(([k, [n, b]]) => `<tr><td>${esc(NAMES[k] || k)}</td><td>${n} arquivos</td><td>${mb(b)}</td></tr>`).join("")}</tbody></table>${h.free != null ? `<p class="mute small">Livre no disco: ${mb(h.free)}</p>` : ""}</section>
+          <section class="set-card"><h3>Erros recentes do servidor</h3>${h.errors.length ? `<pre class="code errlog">${esc(h.errors.slice().reverse().join("\n"))}</pre><div class="row"><button class="btn sm ghost" id="errClr">LIMPAR</button></div>` : '<p class="mute">Nenhum erro registrado. 👍</p>'}</section>
+          ${P.includes("users") ? `<section class="set-card"><h3>Backup</h3><p class="mute">Baixa contas, salas, histórico (cifrado), convites e configurações, num arquivo cifrado com a senha abaixo. Ficam de fora: sessões e os arquivos da conversa. Guarde o arquivo e a senha em lugares diferentes.</p>
+            <div class="row"><input id="bkPass" type="password" placeholder="senha do backup (10+ caracteres)" autocomplete="new-password"><button class="btn primary" id="bkGo">BAIXAR BACKUP</button></div>
+            <p class="mute small">Para restaurar: <code>node scripts/restaurar-backup.js arquivo.holobak pasta</code> (no repositório do servidor) e envie a pasta para a pasta de dados da hospedagem.</p></section>` : ""}</div>`;
+        const ec = $("#errClr", body); if (ec) ec.onclick = async () => { await ask({ op: "adm_errors_clear" }, "adm_done"); renderAdmin(v); };
+        const bk = $("#bkGo", body);
+        if (bk) bk.onclick = async () => {
+          const pass = $("#bkPass", body).value; if (pass.length < 10) return toast("Use uma senha de pelo menos 10 caracteres", "err");
+          bk.disabled = true; toast("Montando o backup...");
+          try {
+            const x = await transport({ op: "backup", token: S.net.token, pass }, 180000);
+            if (x.op === "error") throw new Error(x.msg);
+            const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([C.ub64(x.data)], { type: "application/octet-stream" })); a.download = x.name;
+            document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+            toast(`Backup baixado (${x.files} arquivos)`, "ok");
+          } catch (e) { toast(e.message, "err"); } finally { bk.disabled = false; }
+        };
       } else if (tab === "gif") {
         const g = await ask({ op: "adm_gif_get" }, "adm_gif");
         body.innerHTML = `<section class="set-card"><h3>GIFs (GIPHY)</h3>
@@ -2231,6 +2582,12 @@
         <label class="check"><input type="checkbox" id="sSync" ${S.settings.sync ? "checked" : ""}> Guardar uma cópia cifrada das conversas privadas no servidor, para elas aparecerem nos seus outros aparelhos</label>
         <p class="mute small">A cópia é cifrada com a chave da sua conta: o servidor não lê. Ligue nos dois aparelhos. Mensagens com autodestruição não entram.</p>
         <div class="row"><button class="btn sm" id="sSyncNow">COPIAR AGORA</button><button class="btn sm ghost" id="sSyncDel">APAGAR A CÓPIA DO SERVIDOR</button></div></section>
+      <section class="set-card"><h3>🔒 Trava com PIN</h3>
+        ${store.get("holo.lock", null) ? `<p>Ligada. A chave deste aparelho fica cifrada com o PIN.</p>
+          <label class="field">Travar de novo depois de ficar em segundo plano por<select id="lkMins"><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="60">1 hora</option></select></label>
+          <div class="row">${bioOk() ? `<button class="btn" id="lkBio">${(store.get("holo.lock", {}) || {}).bio ? "DIGITAL / WINDOWS HELLO LIGADO ✔" : "USAR DIGITAL / WINDOWS HELLO"}</button>` : ""}<button class="btn ghost" id="lkOff">DESLIGAR A TRAVA</button></div>`
+          : `<p class="mute">Pede um PIN para abrir o Holo neste aparelho. A chave guardada fica cifrada com ele: quem pegar o aparelho (ou copiar os dados do navegador) não entra sem o PIN. 10 erros apagam a chave daqui.</p>
+          <div class="row"><input id="lkPin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN (4 a 12 números)"><button class="btn primary" id="lkOn">LIGAR</button></div>`}</section>
       <section class="set-card"><h3>Confirmação de leitura</h3><label class="check"><input type="checkbox" id="sRead" ${S.settings.receipts ? "checked" : ""}> Avisar quando eu ler uma mensagem privada ("lida")</label></section>
       <section class="set-card"><h3>Bloqueados</h3><div id="blkList">${(S.blockedList || [...S.blocked]).map((n) => `<div class="row"><b class="grow">${esc(n)}</b><button class="btn sm" data-unb="${esc(n)}">DESBLOQUEAR</button></div>`).join("") || '<p class="mute small">Ninguém bloqueado. Para bloquear, abra o perfil da pessoa.</p>'}</div></section>
       <section class="set-card"><h3>Pânico</h3><p class="mute">Sai da call e de todas as salas e apaga as conversas e salas salvas neste aparelho, sem sair da conta. Atalho: <code>Ctrl+Shift+X</code>.</p>
@@ -2240,13 +2597,18 @@
     $("#sSync", body).onchange = async (e) => { S.settings.sync = e.target.checked; saveSettings(); if (S.settings.sync) { await syncPull(); await syncPush(); toast("Cópia ligada", "ok"); } };
     $("#sSyncNow", body).onclick = async () => { if (!S.settings.sync) return toast("Ligue a cópia primeiro", "err"); await syncPull(); await syncPush(); toast("Conversas copiadas", "ok"); };
     $("#sSyncDel", body).onclick = async () => { if (!confirm("Apagar a cópia das privadas guardada no servidor?")) return; await transport({ op: "sync_put", token: S.net.token, clear: true }); S.settings.sync = false; saveSettings(); toast("Cópia apagada do servidor", "ok"); settingsPrivacy(body); };
+    const lkOn = $("#lkOn", body);
+    if (lkOn) lkOn.onclick = async () => { const pin = $("#lkPin", body).value.trim(); if (!/^\d{4,12}$/.test(pin)) return toast("O PIN precisa ter de 4 a 12 números", "err"); await lockSet(pin); toast("Trava ligada: da próxima vez, o Holo pede o PIN", "ok"); settingsPrivacy(body); };
+    const lkOff = $("#lkOff", body); if (lkOff) lkOff.onclick = () => { if (!confirm("Desligar a trava? A chave volta a ficar guardada sem PIN neste aparelho.")) return; lockOff(); toast("Trava desligada", "ok"); settingsPrivacy(body); };
+    const lkM = $("#lkMins", body); if (lkM) { lkM.value = String((store.get("holo.lock", {}) || {}).mins || 5); lkM.onchange = () => { const L = store.get("holo.lock", null); if (L) { L.mins = +lkM.value; store.set("holo.lock", L); } }; }
+    const lkB = $("#lkBio", body); if (lkB) lkB.onclick = async () => { try { await bioEnroll(); toast("Pronto: dá para desbloquear com a digital / Windows Hello", "ok"); settingsPrivacy(body); } catch (e) { toast(e.message || "não deu", "err"); } };
     $("#sRead", body).onchange = (e) => { S.settings.receipts = e.target.checked; saveSettings(); };
     body.querySelectorAll("[data-unb]").forEach((b) => b.onclick = async () => { await setBlock(b.dataset.unb, false); settingsPrivacy(body); });
     $("#sPanic", body).onclick = () => panic();
   }
   async function logout() {
     if (S.net) await S.net.stop();
-    for (const k of ["holo.id", "holo.rooms", "holo.dms", "holo.dmlog", "holo.pins"]) store.del(k);
+    for (const k of ["holo.id", "holo.rooms", "holo.dms", "holo.dmlog", "holo.pins", "holo.lock", "holo.drafts", "holo.verified"]) store.del(k);
     location.hash = ""; location.reload();
   }
   function showBanner(html, kind = "") {
@@ -2427,7 +2789,7 @@
       $("#go", box).onclick = () => { let u = $("#sv", box).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); store.del("holo.id"); location.reload(); };
     });
     if (MODULE) legacyOffer((id) => { imported = id; $("#upNick").value = id.nick; $("#upNick").readOnly = true; show("up"); });
-    const remember = (id) => { if ($("#remember").checked) store.set("holo.id", { nick: id.nick, seed: C.b64(id.seed) }); store.set("holo.lastNick", id.nick); };
+    const remember = (id) => { const L = store.get("holo.lock", null); if (L && low(L.nick) !== low(id.nick)) store.del("holo.lock"); if ($("#remember").checked && !store.get("holo.lock", null)) store.set("holo.id", { nick: id.nick, seed: C.b64(id.seed) }); store.set("holo.lastNick", id.nick); };
     $("#loginForm").onsubmit = async (e) => {
       e.preventDefault();
       if (tab === "known") return;
@@ -2526,6 +2888,10 @@
     for (const ch of S.chans.values()) if (ch.kind === "room") { S.net.rooms.add(ch.rid); S.net.fresh.add(ch.rid); } // abrir a página traz o histórico das salas salvas
     S.net.start();
     select("lobby");
+    const pv = store.get("holo.pendingVerify", null);
+    if (pv) { store.del("holo.pendingVerify"); setTimeout(() => verifyFromLink(pv[0], pv[1]), 2500); }
+    const pa = store.get("holo.pendingAction", "");
+    if (pa) { store.del("holo.pendingAction"); setTimeout(() => pa === "privada" ? dmDialog() : select("lobby"), 1200); }
     const pending = store.get("holo.pendingRoom", "");
     if (pending) { store.del("holo.pendingRoom"); const pr0 = typeof pending === "string" ? { name: pending, pw: "" } : pending; joinRoom(pr0.name, pr0.pw || "", false).catch((e) => toast(e.message, "err")); }
   }
@@ -2548,7 +2914,8 @@
       }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); return; }
       if (e.key === "Tab" && !e.shiftKey) {
-        // completa o nick de quem está na sala (ou da conversa privada)
+        // (rascunho salvo a cada tecla)
+      // completa o nick de quem está na sala (ou da conversa privada)
         const ch = S.chans.get(S.cur); if (!ch) return;
         const pos = input.selectionStart, before = input.value.slice(0, pos);
         const w = before.match(/(^|\s)(@?)([\w.-]{1,24})$/); if (!w) return;
@@ -2565,7 +2932,8 @@
     const view = $("#view"), jump = $("#jumpNew");
     view.addEventListener("scroll", () => { if (!jump.hidden && view.scrollHeight - view.scrollTop - view.clientHeight < 60) { jump.hidden = true; jump.dataset.n = 0; } }, { passive: true });
     jump.onclick = () => { view.scrollTo({ top: view.scrollHeight, behavior: "smooth" }); jump.hidden = true; jump.dataset.n = 0; };
-    input.oninput = () => { input.style.height = ""; input.style.height = Math.min(160, input.scrollHeight) + "px"; typed(); mentionSuggest(); };
+    let draftT = 0;
+    input.oninput = () => { input.style.height = ""; input.style.height = Math.min(160, input.scrollHeight) + "px"; typed(); mentionSuggest(); clearTimeout(draftT); draftT = setTimeout(saveDraft, 600); };
     // @: sugestões de quem está na sala
     const mentionSuggest = () => {
       const mp = $("#mentionPop"), ch = S.chans.get(S.cur);
@@ -2602,6 +2970,8 @@
     $("#pollBtn").onclick = () => pollDialog();
     $("#emoBtn").onclick = () => emojiPick();
     setInterval(updateTalk, 150);
+    $("#evtBtn") && ($("#evtBtn").onclick = () => eventDialog());
+    if (window.visualViewport) { const vv = () => document.documentElement.style.setProperty("--vh", window.visualViewport.height + "px"); window.visualViewport.addEventListener("resize", vv); vv(); }
     // apertar para falar
     const typingField = (t) => t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
     window.addEventListener("keydown", (e) => { const c = calls.active(); if (c && c.ptt && e.code === (store.get("holo.pttKey", "F9")) && !typingField(e.target)) { e.preventDefault(); if (!e.repeat) calls.talk(true); } });
@@ -2671,6 +3041,13 @@
     bindStatic();
     $("#boot").remove();
     const notice = store.get("holo.notice", ""); if (notice) { store.del("holo.notice"); setTimeout(() => toast(notice, "err"), 600); }
+    // QR de verificação lido com a câmera: ...#verificar=nick:impressao
+    const vf = location.hash.match(/verificar=([^&:]+):([0-9a-fA-F]{8,64})/);
+    if (vf) { store.set("holo.pendingVerify", [decodeURIComponent(vf[1]), vf[2]]); history.replaceState(null, "", location.pathname + location.search); }
+    const ac = location.hash.match(/acao=(privada|salas)/);
+    if (ac) { store.set("holo.pendingAction", ac[1]); history.replaceState(null, "", location.pathname + location.search); }
+    const L = store.get("holo.lock", null);
+    if (L && !store.get("holo.id", null)) { lockScreen(L); return; }
     document.body.classList.remove("booting");
     // link direto para uma sala: ...#sala=Nome
     const m = location.hash.match(/sala=([^&]+)/), mp = location.hash.match(/senha=([^&]+)/);

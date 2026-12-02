@@ -110,7 +110,37 @@
     const msg = signedPayload(id, dmCtx(id.pkB64, peerPk), text, ttl, extra);
     return b64(concat(nonce, S.crypto_box_easy(msg, nonce, curvePk(peerPk), curveSk(id))));
   }
+  // ---------------------------------------------------------------- 2.8: sigilo futuro nas privadas
+  // Cada conta tem uma "chave semanal" (X25519) assinada com a chave da conta. A privada vai cifrada com uma chave
+  // descartável de quem manda + a chave semanal de quem recebe. Quando a semanal some (fica só as 3 últimas), quem
+  // roubar a chave da conta depois não lê mais essas mensagens. A assinatura continua com a chave da conta.
+  const PRE = new Map();                 // id -> chave secreta (as minhas chaves semanais)
+  const setPrekeys = (m) => { PRE.clear(); for (const [k, v] of m) PRE.set(k, v); };
+  const preText = (id, pub) => enc.encode(`HOLO-PREKEY|${id}|${pub}`);
+  function newPrekey(id) {
+    const kp = S.crypto_box_keypair(), pid = hex(S.randombytes_buf(8)), pub = b64(kp.publicKey);
+    return { id: pid, pub, sk: kp.privateKey, sig: b64(S.crypto_sign_detached(preText(pid, pub), id.sk)) };
+  }
+  function verifyPrekey(pkB64, pre) {
+    try { return !!pre && /^[0-9a-f]{16}$/.test(pre.id) && S.crypto_sign_verify_detached(ub64(pre.sig), preText(pre.id, pre.pub), ub64(pkB64)) && ub64(pre.pub).length === 32; }
+    catch { return false; }
+  }
+  function sealDm3(id, peerPk, pre, text, ttl = 0, extra) {
+    const eph = S.crypto_box_keypair(), nonce = S.randombytes_buf(24);
+    const msg = signedPayload(id, dmCtx(id.pkB64, peerPk), text, ttl, extra);
+    const box = S.crypto_box_easy(msg, nonce, ub64(pre.pub), eph.privateKey);
+    return "3." + b64(concat(concat(concat(eph.publicKey, S.from_hex(pre.id)), nonce), box));
+  }
   function openDm(id, senderPk, blob) {
+    if (typeof blob === "string" && blob.startsWith("3.")) {
+      try {
+        const b = ub64(blob.slice(2)), epk = b.slice(0, 32), pid = hex(b.slice(32, 40)), nonce = b.slice(40, 64), box = b.slice(64);
+        const sk = PRE.get(pid);
+        if (!sk) return { gone: true };
+        const body = verifyPayload(S.crypto_box_open_easy(box, nonce, epk, sk), dmCtx(senderPk, id.pkB64));
+        return body && body.k === senderPk ? Object.assign(body, { fs: true }) : null;
+      } catch { return null; }
+    }
     try {
       const b = ub64(blob);
       const body = verifyPayload(S.crypto_box_open_easy(b.slice(24), b.slice(0, 24), curvePk(senderPk), curveSk(id)), dmCtx(senderPk, id.pkB64));
@@ -133,6 +163,8 @@
   function sealKeyed(key, bytes) { const n = S.randombytes_buf(24); return b64(concat(n, S.crypto_secretbox_easy(bytes, n, key))); }
   function openKeyed(key, blob) { try { const b = ub64(blob); return S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), key); } catch { return null; } }
   // chave da cópia das privadas: sai da chave de conversa (só quem tem a conta abre)
+  // trava com PIN: chave que sai do PIN (Argon2id), para cifrar a chave guardada no aparelho
+  const pinKey = (pin, saltB64) => S.crypto_pwhash(32, enc.encode(String(pin)), ub64(saltB64), S.crypto_pwhash_OPSLIMIT_INTERACTIVE, S.crypto_pwhash_MEMLIMIT_INTERACTIVE, S.crypto_pwhash_ALG_ARGON2ID13);
   const syncKey = (id) => S.crypto_generichash(32, concat(enc.encode("holo-sync-v1|"), id.seed));
 
   // ---------------------------------------------------------------- conta (nick e senha)
@@ -186,6 +218,6 @@
   function concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; }
 
   root.HoloCrypto = { ready, validNick, NICK_RE, MAX_TEXT, POW_BITS, b64, ub64, newSeed, identityFromSeed, fingerprint, exportKey, importKey, needsPassword,
-    newMsgId, sealFile, openFile, sealKeyed, openKeyed, syncKey, roomKey, roomId, sealRoom, openRoom, sealName, openName, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
+    newMsgId, sealFile, openFile, sealKeyed, openKeyed, syncKey, pinKey, newPrekey, verifyPrekey, sealDm3, setPrekeys, roomKey, roomId, sealRoom, openRoom, sealName, openName, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
     accountKeys, newSalt, sealSeed, openSeed, normInvite, registerSignature, recoverSignature };
 })(typeof self !== "undefined" ? self : globalThis);

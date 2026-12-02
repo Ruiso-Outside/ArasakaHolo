@@ -116,6 +116,8 @@
           fails = 0;
           if (this.gen !== gen) break;
           this.dispatch(r);
+          // servidor cheio: ele entrega o que tem e pede para voltar daqui a alguns segundos (não segura um processo)
+          if (r && r.retry > 0) await sleep(Math.min(10, r.retry) * 1000);
         } catch (e) {
           if (e.session || e.code === "disabled" || e.code === "revoked" || ++fails >= 3) throw e;
           await sleep(1000 * fails);

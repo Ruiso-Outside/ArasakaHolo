@@ -9,6 +9,9 @@
   <link rel="icon" href="assets/arasaka-holo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="holo.css">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/holo-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#050506">
 </head>
 <body class="booting">
@@ -97,7 +100,7 @@
       <div class="replybar recbar" id="recBar" hidden></div>
       <form class="composer" id="composer" hidden>
         <textarea id="input" rows="1" maxlength="4000" placeholder="Mensagem" spellcheck="true"></textarea>
-        <button class="btn gifbtn" type="button" id="emoBtn" title="Emojis (e os emojis da sala)">😀</button><button class="btn gifbtn hide-sm" type="button" id="pollBtn" title="Criar enquete">📊</button><button class="btn gifbtn" type="button" id="micBtn" title="Gravar mensagem de voz (até 2 min)">🎤</button><button class="btn gifbtn" type="button" id="fileBtn" title="Enviar imagem ou arquivo (até 4 MB). Também dá para colar ou arrastar">📎</button><input type="file" id="fileIn" hidden>
+        <button class="btn gifbtn" type="button" id="emoBtn" title="Emojis (e os emojis da sala)">😀</button><button class="btn gifbtn hide-sm" type="button" id="pollBtn" title="Criar enquete">📊</button><span class="slowtag" id="slowTag" hidden title="Modo lento neste canal"></span><button class="btn gifbtn" type="button" id="micBtn" title="Gravar mensagem de voz (até 2 min)">🎤</button><button class="btn gifbtn" type="button" id="fileBtn" title="Enviar imagem ou arquivo (até 4 MB). Também dá para colar ou arrastar">📎</button><input type="file" id="fileIn" hidden>
         <button class="btn gifbtn" type="button" id="gifBtn" title="Enviar um GIF" hidden>GIF</button>
         <select id="ttl" title="Autodestruição">
           <option value="0">∞</option><option value="30">30 s</option><option value="300">5 min</option><option value="3600">1 h</option>
