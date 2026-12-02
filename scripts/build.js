@@ -18,7 +18,7 @@ fs.copyFileSync(path.join(root, "icons", "holo.png"), path.join(stage, "icons", 
 fs.cpSync(path.join(root, "web"), path.join(stage, "web"), { recursive: true });
 // a página do módulo abre como arquivo: a política de segurança vai no próprio HTML (no site, quem manda é o servidor)
 const idx = path.join(stage, "web", "index.html");
-const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self'; font-src 'self' data:; object-src 'none'">`;
+const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*; media-src 'self' blob: mediastream:; connect-src 'self' https://api.giphy.com; font-src 'self' data:; object-src 'none'">`;
 fs.writeFileSync(idx, fs.readFileSync(idx, "utf8").replace('<meta charset="utf-8">', `<meta charset="utf-8">\n  ${csp}`));
 const out = path.join(dist, `piphin-module-holo-${V}.zip`);
 fs.rmSync(out, { force: true });

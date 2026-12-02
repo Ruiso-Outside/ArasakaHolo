@@ -363,3 +363,9 @@ body.with-chanbar.with-members .app { grid-template-columns: 260px 230px 1fr 230
 .gif-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); }
 .text img.gif { display: block; height: 200px; max-width: min(100%, 360px); width: auto; object-fit: contain; margin: 4px 0; border-radius: 4px; background: var(--s2); }
 @media (max-width: 900px) { .best-grid { grid-template-columns: repeat(2, 1fr); } .fr-row { flex-wrap: wrap; } .gifpop { right: 8px; left: 8px; width: auto; } }
+
+/* 2.5.2: atualização obrigatória (cobre tudo, não fecha) */
+.must-update { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(6, 6, 10, .94); }
+.must-update .mu-box { max-width: 440px; padding: 24px; border: 1px solid rgba(227, 18, 31, .6); background: #0d0d12; text-align: center; }
+.must-update h2 { margin: 0 0 12px; color: #ff2e40; letter-spacing: .08em; font-size: 18px; }
+.must-update p { margin: 0 0 14px; line-height: 1.5; }

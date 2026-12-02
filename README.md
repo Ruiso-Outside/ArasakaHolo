@@ -102,7 +102,8 @@ node tests/compat_js.js          # o backup da chave do app antigo ainda abre (t
 
 **Versão:**
 - Mude `VERSION` em `web/js/app.js` e crie a tag `vX.Y.Z`. O GitHub monta o módulo e publica o Release, e a Central oferece a atualização sozinha.
-- O servidor precisa estar na mesma versão principal: atualize a hospedagem **antes**.
+- **Atualização obrigatória:** o servidor tem `MIN_CLIENT` (versão mínima do app). Quem estiver abaixo vê a tela "ATUALIZAÇÃO OBRIGATÓRIA" e não conecta: no site, o botão recarrega a página; na Central, a pessoa atualiza o Holo em **Apps**. A cada versão nova, suba `MIN_CLIENT` para ela no servidor.
+- **Ordem:** primeiro a tag deste repositório (o Release do módulo precisa existir), depois a hospedagem. Senão, quem usa a Central fica sem versão para a qual atualizar.
 
 ## Estrutura
 

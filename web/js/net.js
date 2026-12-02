@@ -9,6 +9,8 @@
   "use strict";
   const C = () => root.HoloCrypto;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // "2.5.10" > "2.5.9": compara número a número
+  const verLess = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
 
   function fetchTransport(url) {
     return async (data, timeout = 15000) => {
@@ -27,7 +29,7 @@
   }
 
   class HoloNet {
-    // opts: { transport, host, identity, profile: {a, c}, onEvent(ev), onState(state, info), registered: bool, onRegistered() }
+    // opts: { transport, host, identity, profile: {a, c}, version: "X.Y.Z", onEvent(ev), onState(state, info), registered: bool, onRegistered() }
     constructor(opts) {
       Object.assign(this, opts);
       this.rooms = new Set();      // ids das salas em que estou (para entrar de novo depois de reconectar)
@@ -58,8 +60,9 @@
       if (hello.op !== "hello" || hello.auth !== 2) throw new Error("este servidor é de uma versão antiga do HOLO");
       const bits = +hello.pow;
       if (!(bits >= 0 && bits <= 24)) throw new Error("o servidor pediu uma prova de trabalho fora do normal");
+      if (hello.min_client && verLess(this.version, hello.min_client)) { const e = new Error("Saiu uma versão nova do Holo e esta ficou desatualizada. Atualize para continuar."); e.code = "old_client"; throw e; }
       const id = this.identity;
-      const auth = (pow) => ({ op: "auth", v: 2, challenge: hello.challenge, nick: id.nick, pk: id.pkB64, pow, sig: C().authSignature(id, hello.challenge, this.host), avatar: this.profile.a | 0, color: this.profile.c || "" });
+      const auth = (pow) => ({ op: "auth", v: 2, cv: this.version, challenge: hello.challenge, nick: id.nick, pk: id.pkB64, pow, sig: C().authSignature(id, hello.challenge, this.host), avatar: this.profile.a | 0, color: this.profile.c || "" });
       let r;
       if (this.registered) r = await this.transport(auth(-1));
       if (!r || (r.op === "error" && r.code === "pow")) {
@@ -93,7 +96,7 @@
           try { await Promise.race([p1, p2]); } finally { this.gen++; if (this.wake) this.wake(); }
         } catch (e) {
           if (!this.running) break;
-          if (["nick_taken", "bad_auth", "bad_nick", "disabled", "key_changed"].includes(e.code)) { this.running = false; this.onState("refused", { text: e.message, code: e.code }); break; }
+          if (["nick_taken", "bad_auth", "bad_nick", "disabled", "key_changed", "old_client"].includes(e.code)) { this.running = false; this.onState("refused", { text: e.message, code: e.code }); break; }
           this.onState("offline", { text: e.message, retry: delay });
           await sleep(delay);
           delay = Math.min(delay * 2, 30000);
@@ -138,5 +141,5 @@
     }
   }
 
-  root.HoloNet = { HoloNet, fetchTransport };
+  root.HoloNet = { HoloNet, fetchTransport, verLess };
 })(typeof self !== "undefined" ? self : globalThis);

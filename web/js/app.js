@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.5.1";
+  const VERSION = "2.5.2";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -1772,11 +1772,12 @@
     const log = store.get("holo.dmlog", {});
     for (const d of store.get("holo.dms", [])) { const ch = dmChannel(d.nick, d.pk); ch.msgs = (log[low(d.nick)] || []).filter((m) => !m.exp || m.exp > Date.now()); }
     S.net = new window.HoloNet.HoloNet({
-      transport, host: HOST, identity: id, profile: S.profile, registered: true,
+      transport, host: HOST, identity: id, profile: S.profile, registered: true, version: VERSION,
       onEvent, onState: (state, info) => {
         S.state = state; renderConn();
         const b = $("#banner");
-        if (state === "refused") {
+        if (state === "refused" && info.code === "old_client") mustUpdate();
+        else if (state === "refused") {
           b.className = "banner"; b.innerHTML = `<span>${esc(info.text)}</span><button class="btn sm" id="bnOut">${info.code === "key_changed" ? "ENTRAR DE NOVO" : "SAIR"}</button>`;
           b.hidden = false; $("#bnOut").onclick = () => logout();
         } else if (state === "offline") { $("#meState").textContent = "sem conexão: " + (info && info.text || ""); }
@@ -1847,6 +1848,27 @@
     window.addEventListener("beforeunload", () => { if (S.net && S.net.token) { const body = JSON.stringify({ op: "bye", token: S.net.token }); if (!MODULE && navigator.sendBeacon) navigator.sendBeacon(SERVER, new Blob([body], { type: "application/json" })); } });
   }
 
+  // ------------------------------------------------------------------ atualização obrigatória
+  // O servidor diz a versão mínima do app (min_client). Abaixo dela, o Holo para e só sobra atualizar:
+  // assim um bug corrigido não continua rodando em quem não atualizou.
+  function mustUpdate() {
+    if ($("#mustUpdate")) return;
+    if (S.net) { S.net.stop().catch(() => {}); }
+    try { if (calls.active()) calls.hangup(); } catch {}
+    const d = document.createElement("div");
+    d.id = "mustUpdate"; d.className = "must-update"; d.setAttribute("role", "alertdialog"); d.setAttribute("aria-modal", "true");
+    d.innerHTML = `<div class="mu-box"><h2>ATUALIZAÇÃO OBRIGATÓRIA</h2>
+      <p>Saiu uma versão nova do Holo e esta (${esc(VERSION)}) ficou desatualizada. Para evitar erros que já foram corrigidos, ela não conecta mais.</p>
+      ${MODULE ? `<p>Na <b>Arasaka Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> no Arasaka Holo. Depois, abra o Holo de novo.</p><button class="btn" id="muGo">JÁ ATUALIZEI</button>`
+        : `<button class="btn" id="muGo">ATUALIZAR AGORA</button>`}</div>`;
+    document.body.appendChild(d);
+    $("#muGo").onclick = () => location.reload();
+    $("#muGo").focus();
+  }
+  async function checkUpdate() {
+    try { const r = await transport({ op: "info" }, 10000); if (r && r.min_client && window.HoloNet.verLess(VERSION, r.min_client)) mustUpdate(); } catch {}
+  }
+
   // ------------------------------------------------------------------ início
   C.ready().then(() => {
     bindStatic();
@@ -1856,6 +1878,8 @@
     const m = location.hash.match(/sala=([^&]+)/);
     if (m) store.set("holo.pendingRoom", decodeURIComponent(m[1]));
     gate();
+    checkUpdate();
+    setInterval(() => { if (!document.hidden) checkUpdate(); }, 10 * 60000);
   }).catch((e) => { document.body.innerHTML = `<p style="color:#ff5560;padding:24px;font-family:sans-serif">O HOLO não conseguiu abrir a criptografia neste navegador: ${esc(e && e.message || e)}</p>`; });
   S.calls = calls; S.api = { openDm, joinRoom, send };
   window.__holo = S; // só para depuração e testes (tests/call_test.js)
