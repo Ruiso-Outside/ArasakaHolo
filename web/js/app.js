@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.5.2";
+  const VERSION = "2.6.0";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -38,7 +38,9 @@
     pendingWhois: new Map(), replay: new C.Replay(),
     settings: { sound: true, notify: false, calls: "contacts", ...store.get("holo.settings", {}) },
     unreadTotal: 0, membersOpen: store.get("holo.members", null), userTags: {}, perms: [], myTags: [], tagDefs: [], photos: {},
+    replyTo: null, editing: null, pres: "on", autoAway: false, lastAct: Date.now(), vapid: "", search: "", fileUrls: new Map(), fileMeta: new Map(), typingSent: 0,
   };
+  if (S.settings.typing === undefined) S.settings.typing = true;
   const saveSettings = () => store.set("holo.settings", S.settings);
   const savePins = () => store.set("holo.pins", S.keys);
 
@@ -73,7 +75,7 @@
   }
   let beepCtx = null;
   function beep(kind = "msg") {
-    if (!S.settings.sound) return;
+    if (!S.settings.sound || (S.pres === "dnd" && kind !== "ring")) return;
     try {
       beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)();
       const o = beepCtx.createOscillator(), g = beepCtx.createGain(), t = beepCtx.currentTime;
@@ -83,7 +85,7 @@
     } catch {}
   }
   function notify(title, body) {
-    if (!document.hidden) return;
+    if (!document.hidden || S.pres === "dnd") return;
     beep();
     if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification(title, { body, icon: "assets/arasaka-holo.svg", silent: true }); } catch {} }
   }
@@ -128,18 +130,295 @@
     if (ch.cid !== S.cur || document.hidden || !here) {
       if (!m.sys && !m.mine && !m.hist) {
         if (ch.kind === "room") ch.cunread[m.chan || "main"] = (ch.cunread[m.chan || "main"] || 0) + 1;
-        ch.unread++; notify(ch.kind === "dm" ? `${m.n} (privada)` : `${m.n} em ${ch.name}`, m.t.slice(0, 120));
+        ch.unread++; notify(ch.kind === "dm" ? `${m.n} (privada)` : `${m.n} em ${ch.name}`, preview(m));
       }
     }
     if (!m.hist && mentionsMe(m)) {
-      if (ch.cid !== S.cur || !here) toast(`${m.n} mencionou você em ${ch.kind === "room" ? ch.name : "privado"}`, "ok");
-      if (document.hidden) notify(`${m.n} mencionou você`, m.t.slice(0, 120));
+      if (ch.cid !== S.cur || !here) { toast(`${m.n} mencionou você em ${ch.kind === "room" ? ch.name : "privado"}`, "ok"); ch.ment = (ch.ment || 0) + 1; }
+      if (document.hidden) notify(`${m.n} mencionou você`, preview(m));
     }
+    if (ch.typing) ch.typing.delete(m.n);
     if (ch.kind === "dm" && !m.sys) saveDms();
     setTitle();
     if (ch.cid === S.cur && here) appendMsg(ch, m); else { renderLists(); if (ch.cid === S.cur) renderChanbar(); }
   }
   const sys = (ch, text) => addMsg(ch, { sys: true, t: text, at: Date.now() });
+  const preview = (m) => (m.t || (m.f ? "📎 " + m.f.nm : "")).slice(0, 120);
+
+  // ------------------------------------------------------------------ 2.6: resposta, reação, edição, exclusão, digitando, arquivo
+  // Tudo vai dentro da mensagem assinada e cifrada (campo x). Edição e exclusão só valem se vierem da mesma chave.
+  const REACTS = ["👍", "❤️", "😂", "😮", "😢", "🔥", "👀", "🎉"];
+  const PRES_NAMES = { on: "online", away: "ausente", dnd: "não perturbe" };
+  function findMsg(ch, id) { if (!id) return null; for (let i = ch.msgs.length - 1; i >= 0; i--) if (ch.msgs[i].id === id && !ch.msgs[i].sys) return ch.msgs[i]; return null; }
+  const cleanRe = (x) => x && x.re && typeof x.re === "object" && typeof x.re.id === "string" ? { id: x.re.id.slice(0, 64), n: String(x.re.n || "").slice(0, 40), t: String(x.re.t || "").slice(0, 140) } : null;
+  const cleanFile = (x) => x && x.f && typeof x.f === "object" && /^[0-9a-f]{32}$/.test(String(x.f.id)) && typeof x.f.k === "string" && x.f.k.length < 80
+    ? { id: x.f.id, k: x.f.k, nm: String(x.f.nm || "arquivo").slice(0, 120), ty: String(x.f.ty || "").slice(0, 80), sz: Math.max(0, x.f.sz | 0), w: Math.max(0, x.f.w | 0), h: Math.max(0, x.f.h | 0) } : null;
+  function applyX(ch, b, o) {
+    const x = b.x;
+    if (x.ty) { if (!o.mine && !o.hist) setTyping(ch, b.n, o.chan); return true; }
+    if (x.rx && typeof x.rx === "object") {
+      const m = findMsg(ch, String(x.rx.id || "")), e = String(x.rx.e || "");
+      if (m && !m.deleted && REACTS.includes(e)) {
+        m.rx = m.rx || {};
+        const l = (m.rx[e] || []).filter((n) => low(n) !== low(b.n));
+        if (x.rx.on) l.push(b.n);
+        if (l.length) m.rx[e] = l; else delete m.rx[e];
+        msgChanged(ch, m);
+        if (x.rx.on && m.mine && !o.mine && !o.hist && document.hidden) notify(`${b.n} reagiu ${e}`, preview(m));
+      }
+      return true;
+    }
+    if (typeof x.ed === "string") { const m = findMsg(ch, x.ed); if (m && m.k === b.k && !m.deleted) { m.t = String(b.t || ""); m.edited = true; msgChanged(ch, m); } return true; }
+    if (typeof x.del === "string") { const m = findMsg(ch, x.del); if (m && m.k === b.k) { Object.assign(m, { deleted: true, t: "", f: null, re: null, rx: null }); msgChanged(ch, m); } return true; }
+    return false;
+  }
+  const shownMsgs = (ch) => ch.kind === "room" ? ch.msgs.filter((x) => (x.chan || "main") === ch.cur) : ch.msgs;
+  function msgChanged(ch, m) {
+    if (ch.kind === "dm") saveDms();
+    if (ch.cid !== S.cur || (ch.kind === "room" && (m.chan || "main") !== ch.cur)) return;
+    const el = document.querySelector(`#log [data-id="${CSS.escape(m.id)}"]`);
+    if (!el || S.search) return;
+    const list = shownMsgs(ch), i = list.indexOf(m);
+    el.outerHTML = msgHtml(m, i > 0 ? list[i - 1] : null, true);
+    bindLog($("#view"));
+    loadImages();
+  }
+  // manda uma mensagem (texto, extra x) para a conversa; live = não fica guardada (digitando)
+  function sendRaw(ch, text, ttl, x, opts = {}) {
+    const extra = { p: { a: S.profile.a, c: S.profile.c }, id: C.newMsgId() };
+    if (x) extra.x = x;
+    if (ch.kind === "room") {
+      const chan = opts.chan || curChan(ch).id;
+      S.net.send({ op: "msg", room: ch.rid, chan, blob: C.sealRoom(ch.key, S.id, text, ttl, extra, chan), ttl, ...(opts.live ? { live: true } : {}) });
+      return { id: extra.id, p: extra.p };
+    }
+    if (!ch.pk) { if (!opts.live) toast("Ainda buscando a chave dessa pessoa", "err"); return null; }
+    const ref = S.net.send({ op: "dm", to: ch.name, blob: C.sealDm(S.id, ch.pk, text, ttl, extra), ...(opts.live ? { live: true, quiet: true } : {}) });
+    return { id: extra.id, p: extra.p, ref };
+  }
+  // reação, edição e exclusão: na privada o servidor não devolve a minha cópia, então aplico aqui também
+  function act(ch, m, x, text = "") {
+    const r = sendRaw(ch, text, 0, x, { chan: m.chan || "main" });
+    if (r && ch.kind === "dm") applyX(ch, { x, n: S.id.nick, k: S.id.pkB64, t: text }, { mine: true, chan: "main" });
+  }
+  function toggleReact(ch, m, e) {
+    const on = !((m.rx || {})[e] || []).some((n) => low(n) === low(S.id.nick));
+    act(ch, m, { rx: { id: m.id, e, on } });
+  }
+  function startReply(m) {
+    S.editing = null;
+    S.replyTo = { id: m.id, n: m.n, t: (m.t || (m.f ? "📎 " + m.f.nm : "")).slice(0, 140) };
+    renderReplyBar(); $("#input").focus();
+  }
+  function startEdit(m) {
+    S.replyTo = null; S.editing = m;
+    const i = $("#input"); i.value = m.t; i.dispatchEvent(new Event("input")); renderReplyBar(); i.focus();
+  }
+  function delMsg(ch, m) {
+    if (!confirm("Apagar esta mensagem para todos?")) return;
+    act(ch, m, { del: m.id });
+    if (m.f && m.mine) S.net.send({ op: "file_del", id: m.f.id });
+  }
+  function renderReplyBar() {
+    const b = $("#replyBar");
+    if (S.editing) b.innerHTML = `<span class="grow">✎ Editando a mensagem <span class="mute">(Esc cancela)</span></span><button class="mini" id="rbX" type="button" title="Cancelar">✕</button>`;
+    else if (S.replyTo) b.innerHTML = `<span class="grow">↩ Respondendo a <b>${esc(S.replyTo.n)}</b>: <span class="mute">${esc(S.replyTo.t)}</span></span><button class="mini" id="rbX" type="button" title="Cancelar">✕</button>`;
+    b.hidden = !S.editing && !S.replyTo;
+    const x = $("#rbX"); if (x) x.onclick = cancelReply;
+  }
+  function cancelReply() { if (S.editing) { $("#input").value = ""; $("#input").style.height = ""; } S.editing = null; S.replyTo = null; renderReplyBar(); }
+
+  // digitando: aviso que some sozinho em 6 s (ou quando a mensagem chega)
+  function setTyping(ch, nick, chan) {
+    ch.typing = ch.typing || new Map();
+    ch.typing.set(nick, { until: Date.now() + 6000, chan: chan || "main" });
+    if (ch.cid === S.cur) renderTyping();
+  }
+  function renderTyping() {
+    const el = $("#typing"), ch = S.chans.get(S.cur);
+    const now = Date.now();
+    const list = ch && ch.typing ? [...ch.typing].filter(([, v]) => v.until > now && (ch.kind === "dm" || v.chan === ch.cur)).map(([n]) => n) : [];
+    const t = !list.length ? "" : list.length === 1 ? `${list[0]} está digitando…` : list.length <= 3 ? `${list.slice(0, -1).join(", ")} e ${list.at(-1)} estão digitando…` : "Várias pessoas estão digitando…";
+    if (el.textContent !== t) el.textContent = t;
+    el.classList.toggle("on", !!t);
+  }
+  function typed() {
+    const ch = S.chans.get(S.cur);
+    if (!ch || !S.net || !S.settings.typing || S.editing || !$("#input").value.trim() || Date.now() - S.typingSent < 3500) return;
+    if (ch.kind === "room") { const c = curChan(ch); if (c.ro && !can(ch, "announce")) return; }
+    S.typingSent = Date.now();
+    sendRaw(ch, "", 0, { ty: 1 }, { live: true });
+  }
+
+  // presença: online, ausente, não perturbe (ausente sozinho depois de 10 min sem mexer)
+  function setPres(pr, manual) {
+    S.pres = pr; if (manual) S.autoAway = false;
+    if (S.net) S.net.send({ op: "set_presence", pr, manual: !!manual });
+    renderMe();
+  }
+  function presMenu() {
+    modal(`<h2>Seu status</h2><div class="pres-opts">${Object.entries(PRES_NAMES).map(([k, t]) => `<button class="item ${S.pres === k ? "active" : ""}" data-pr="${k}"><i class="pdot pr-${k}"></i><span class="grow">${t}</span>${k === "dnd" ? '<small class="mute">sem som e sem notificação</small>' : ""}</button>`).join("")}</div>
+      <label class="field">Recado (aparece para quem vê você)<input id="prTxt" maxlength="60" placeholder="ex.: jogando, volto às 20h" value="${esc(S.myStatus || "")}"></label>
+      <div class="row end"><button class="btn" data-close>Fechar</button><button class="btn primary" id="prSave">SALVAR RECADO</button></div>`, (box, close) => {
+      box.querySelectorAll("[data-pr]").forEach((b) => b.onclick = () => { setPres(b.dataset.pr, true); close(); toast("Status: " + PRES_NAMES[b.dataset.pr], "ok"); });
+      $("#prSave", box).onclick = async () => {
+        const v = $("#prTxt", box).value.trim();
+        const r = await ask({ op: "set_profile", a: S.profile.a, c: S.profile.c, status: v }, "profile_set");
+        if (r.op === "error") return toast(r.msg, "err");
+        S.myStatus = v; close(); toast("Recado salvo", "ok");
+      };
+    });
+  }
+  function activity() {
+    S.lastAct = Date.now();
+    if (S.autoAway && S.pres === "away") { S.autoAway = false; setPres("on", false); }
+  }
+
+  // arquivos: cifrados no aparelho com uma chave nova; o servidor guarda só os bytes cifrados (até 4 MB, 30 dias)
+  const MAX_UP = 4 * 1024 * 1024;
+  const IMG_RE = /^image\/(png|jpeg|gif|webp)$/;
+  const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  function fileHtml(f) {
+    S.fileMeta.set(f.id, f);
+    if (IMG_RE.test(f.ty)) {
+      const u = S.fileUrls.get(f.id);
+      return `<div class="fimg" data-fid="${esc(f.id)}" style="${f.w && f.h ? `aspect-ratio:${f.w | 0}/${f.h | 0};` : ""}">${u ? `<img src="${esc(u)}" alt="${esc(f.nm)}">` : '<span class="mute small">carregando imagem…</span>'}</div>`;
+    }
+    return `<div class="fcard"><span class="ficon">📄</span><div class="grow"><b>${esc(f.nm)}</b><small class="mute">${fmtSize(f.sz)}</small></div><button class="btn sm" type="button" data-fdl="${esc(f.id)}">BAIXAR</button></div>`;
+  }
+  const fileLoads = new Map();
+  function fetchFile(f) {
+    if (!fileLoads.has(f.id)) {
+      const p = (async () => {
+        const r = await transport({ op: "file_get", token: S.net.token, id: f.id }, 120000);
+        if (!r || r.op === "error") throw new Error((r && r.msg) || "não consegui baixar o arquivo");
+        return C.openFile(r.data, f.k);
+      })();
+      fileLoads.set(f.id, p); p.catch(() => fileLoads.delete(f.id));
+    }
+    return fileLoads.get(f.id);
+  }
+  function loadImages() {
+    document.querySelectorAll("#log .fimg[data-fid]:not([data-busy])").forEach((el) => {
+      const id = el.dataset.fid;
+      if (S.fileUrls.has(id)) { if (!el.querySelector("img")) el.innerHTML = `<img src="${esc(S.fileUrls.get(id))}" alt="">`; return; }
+      const f = S.fileMeta.get(id); if (!f || !S.net || !S.net.token) return;
+      el.dataset.busy = 1;
+      fetchFile(f).then((bytes) => {
+        S.fileUrls.set(id, URL.createObjectURL(new Blob([bytes], { type: f.ty })));
+        document.querySelectorAll(`#log .fimg[data-fid="${id}"]`).forEach((x) => { x.innerHTML = `<img src="${esc(S.fileUrls.get(id))}" alt="${esc(f.nm)}">`; });
+      }).catch((e) => { el.innerHTML = `<span class="mute small">imagem indisponível: ${esc(e.message)}</span>`; });
+    });
+  }
+  async function saveFile(f) {
+    try {
+      toast("Baixando " + f.nm + "...");
+      const bytes = await fetchFile(f);
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: f.ty || "application/octet-stream" })); a.download = f.nm;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    } catch (e) { toast(e.message, "err"); }
+  }
+  function viewImage(f) {
+    const u = S.fileUrls.get(f.id); if (!u) return;
+    modal(`<div class="imgview"><img src="${esc(u)}" alt="${esc(f.nm)}"></div><div class="row end"><span class="grow mute small">${esc(f.nm)} · ${fmtSize(f.sz)}</span><button class="btn" id="ivDl">BAIXAR</button><button class="btn" data-close>Fechar</button></div>`, (box) => { $("#ivDl", box).onclick = () => saveFile(f); }, { wide: true });
+  }
+  const loadImg = (blob) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("imagem inválida")); i.src = URL.createObjectURL(blob); });
+  async function shrinkForUpload(img) {
+    for (const [side, q] of [[2560, 0.85], [2048, 0.8], [1600, 0.75], [1280, 0.7]]) {
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const b = await new Promise((res) => c.toBlob(res, "image/jpeg", q));
+      if (b && b.size <= MAX_UP) return { bytes: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height };
+    }
+    return null;
+  }
+  async function sendFile(file) {
+    const ch = S.chans.get(S.cur);
+    if (!ch || !S.net || !S.net.token) return toast("Sem conexão com o servidor", "err");
+    if (ch.kind === "room") { const c = curChan(ch); if (c.ro && !can(ch, "announce")) return toast("Canal só de leitura: você não tem cargo para escrever aqui", "err"); }
+    if (ch.kind === "dm" && !ch.pk) return toast("Ainda buscando a chave dessa pessoa", "err");
+    if (S.editing) cancelReply();
+    let bytes = new Uint8Array(await file.arrayBuffer()), ty = file.type || "application/octet-stream", nm = (file.name || "arquivo").slice(0, 120), w = 0, h = 0;
+    if (IMG_RE.test(ty)) {
+      const img = await loadImg(file).catch(() => null);
+      if (img) {
+        w = img.naturalWidth; h = img.naturalHeight; URL.revokeObjectURL(img.src);
+        if (bytes.length > MAX_UP && ty !== "image/gif") { const s2 = await shrinkForUpload(img); if (s2) { bytes = s2.bytes; w = s2.w; h = s2.h; ty = "image/jpeg"; nm = nm.replace(/\.[^.]+$/, "") + ".jpg"; } }
+      }
+    }
+    if (bytes.length > MAX_UP) return toast("Arquivo grande demais: o máximo é 4 MB", "err");
+    const sealed = C.sealFile(bytes);
+    const fb = $("#fileBtn"); fb.disabled = true; fb.classList.add("busy");
+    toast(`Enviando ${nm} (${fmtSize(bytes.length)})...`);
+    try {
+      const r = await transport({ op: "file_put", token: S.net.token, data: sealed.data, ttl: +$("#ttl").value || 0 }, 180000);
+      if (!r || r.op === "error") throw new Error((r && r.msg) || "o servidor recusou o arquivo");
+      const input = $("#input"), cap = input.value; input.value = ""; input.style.height = "";
+      if (IMG_RE.test(ty)) S.fileUrls.set(r.id, URL.createObjectURL(new Blob([bytes], { type: ty })));
+      send(cap, { id: r.id, k: sealed.key, nm, ty, sz: bytes.length, w, h });
+    } catch (e) { toast(e.message, "err"); }
+    finally { fb.disabled = false; fb.classList.remove("busy"); }
+  }
+
+  // busca nas mensagens que estão neste aparelho (o servidor não consegue ler, então não busca por você)
+  function openSearch() {
+    const ch = S.chans.get(S.cur); if (!ch) return;
+    $("#searchBar").hidden = false; const q = $("#searchQ"); q.focus(); q.select();
+  }
+  function closeSearch() { $("#searchBar").hidden = true; $("#searchQ").value = ""; if (S.search) { S.search = ""; renderView(); } }
+  function highlight(root, q) {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits = [];
+    while (w.nextNode()) { const n = w.currentNode; if (n.parentElement.closest(".who,.acts")) continue; if (low(n.nodeValue).includes(q)) hits.push(n); }
+    for (const n of hits) {
+      const t = n.nodeValue, f = document.createDocumentFragment(); let i = 0, j;
+      while ((j = low(t).indexOf(q, i)) >= 0) { f.append(t.slice(i, j)); const mk = document.createElement("mark"); mk.textContent = t.slice(j, j + q.length); f.append(mk); i = j + q.length; }
+      f.append(t.slice(i)); n.replaceWith(f);
+    }
+  }
+  function scrollToMsg(id) {
+    const el = document.querySelector(`#log [data-id="${CSS.escape(id)}"]`);
+    if (!el) return toast("A mensagem original não está mais aqui", "err");
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600);
+  }
+
+  // aviso de versão nova: alguns minutos para atualizar antes de bloquear
+  function versionCheck(r) {
+    if (!r || !r.min_client || !window.HoloNet.verLess(VERSION, r.min_client)) { $("#updWarn").hidden = true; document.body.classList.remove("upd"); return; }
+    const left = r.min_at && r.now ? r.min_at - r.now : 0;
+    if (left <= 0) return mustUpdate();
+    S.updDeadline = Date.now() + left * 1000; S.updMin = r.min_client;
+    renderUpdWarn();
+    if (!S.updNotified) { S.updNotified = true; beep("ring"); if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification("ARASAKA HOLO", { body: `Saiu o Holo ${r.min_client}: atualize nos próximos minutos.`, icon: "assets/arasaka-holo.svg" }); } catch {} } }
+    clearTimeout(S.updTimer); S.updTimer = setTimeout(checkUpdate, (left + 3) * 1000);
+  }
+  function renderUpdWarn() {
+    const el = $("#updWarn"); if (!S.updDeadline) return;
+    const min = Math.max(1, Math.ceil((S.updDeadline - Date.now()) / 60000));
+    el.innerHTML = `<span class="grow">⬆ Saiu o Holo <b>${esc(S.updMin)}</b>. Atualize: esta versão para de funcionar em <b>${min} min</b>.</span><button class="btn sm primary" id="updGo">${MODULE ? "COMO ATUALIZAR" : "ATUALIZAR AGORA"}</button>`;
+    el.hidden = false; document.body.classList.add("upd");
+    $("#updGo").onclick = () => MODULE ? modal(`<h2>Atualizar o Holo</h2><p>Na <b>Arasaka Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> no Arasaka Holo. Depois, abra o Holo de novo.</p><div class="row end"><button class="btn" data-close>Ok</button></div>`) : location.reload();
+  }
+
+  // notificação no celular/PC mesmo com o Holo fechado (Web Push sem conteúdo: só "chegou mensagem privada")
+  const pushOk = () => !MODULE && "serviceWorker" in navigator && "PushManager" in window && window.isSecureContext && !!S.vapid;
+  const ub64u = (t) => { const b = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+  async function pushSet(on) {
+    const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (on) {
+      if (Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted") throw new Error("O navegador não permitiu notificações");
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ub64u(S.vapid) });
+      const r = await ask({ op: "push_sub", endpoint: sub.endpoint, on: true }, "push_set");
+      if (r.op === "error") { await sub.unsubscribe().catch(() => {}); throw new Error(r.msg); }
+    } else if (sub) {
+      await ask({ op: "push_sub", endpoint: sub.endpoint, on: false }, "push_set");
+      await sub.unsubscribe().catch(() => {});
+    }
+    store.set("holo.push", !!on);
+  }
 
   // ------------------------------------------------------------------ chaves: o nick de cada mensagem confere com a chave registrada
   function trust(nick, pk) {
@@ -194,6 +473,8 @@
         S.online = ev.online; S.ice = ev.ice || []; S.myNick = ev.nick; S.admin = !!ev.admin;
         S.perms = ev.perms || []; S.myTags = ev.tags || []; S.tagDefs = ev.tag_defs || S.tagDefs; notePhoto(ev.nick, ev.ph || ""); S.gif = ev.gif || null; $("#gifBtn").hidden = !S.gif; setTimeout(refreshFriends, 300);
         $("#navAdmin").hidden = !S.admin;
+        S.pres = ev.pr || "on"; S.vapid = ev.vapid || ""; versionCheck(ev);
+        if (pushOk() && store.get("holo.push", false)) pushSet(true).catch(() => {});
         setTimeout(checkAccount, 500);
         if (ev.motd && ev.motd !== store.get("holo.motdSeen", "")) showBanner(`<span>📢 ${esc(ev.motd)}</span>`, "info"), store.set("holo.motdSeen", ev.motd);
         if (ev.nick !== S.id.nick) { S.id.nick = ev.nick; store.set("holo.id", { nick: ev.nick, seed: C.b64(S.id.seed) }); }
@@ -293,7 +574,7 @@
       }
       case "presence": {
         const ch = byRid(ev.room); if (!ch) return;
-        if (ev.on) { ch.members.set(ev.nick, { a: ev.a | 0, c: ev.c || "", t: ev.t || [], ph: ev.ph || "" }); notePhoto(ev.nick, ev.ph || ""); sys(ch, `${ev.nick} entrou na sala`); }
+        if (ev.on) { ch.members.set(ev.nick, { a: ev.a | 0, c: ev.c || "", t: ev.t || [], ph: ev.ph || "", pr: ev.pr || "on", sx: ev.sx || "" }); notePhoto(ev.nick, ev.ph || ""); sys(ch, `${ev.nick} entrou na sala`); }
         else { ch.members.delete(ev.nick); sys(ch, `${ev.nick} saiu da sala`); calls.gone(ev.nick, ev.room); }
         if (ch.cid === S.cur) { renderMembers(); renderChanbar(); } renderTop();
         return;
@@ -305,6 +586,8 @@
         return;
       }
       case "whois": return onWhois(ev);
+      case "presence_set": S.pres = ev.pr || "on"; renderMe(); return;
+      case "file_gone": return;
       case "error":
         if (ev.code === "offline") { const ch = S.chans.get("d:" + low(ev.to || "")); if (ch && !calls.active()) sys(ch, `${ev.to} está offline.`); return; }
         if (ev.code === "rate") return toast("Devagar: muitas mensagens seguidas", "err");
@@ -317,8 +600,11 @@
     if (!b || !S.replay.fresh(b)) return;
     const mine = b.k === S.id.pkB64;
     if (b.d) { if (!hist && !mine && b.d.call) calls.onSignal(b.n, b.d, ch.rid); return; }
+    if (b.x && (mine || trust(b.n, b.k) !== "bad") && applyX(ch, b, { hist, chan, mine })) return;
     if (hist && b.ttl && Date.now() / 1000 - b.ts > b.ttl) return;
-    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, chan, at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
+    const f = cleanFile(b.x);
+    if (!b.t && !f) return;
+    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, mine, hist, chan, re: cleanRe(b.x), f, at: (t || b.ts) * 1000, trust: mine ? "ok" : trust(b.n, b.k), late: !hist && !C.Replay.onTime(b) });
   }
   function handleDm(ev) {
     const b = C.openDm(S.id, ev.from_pk, ev.blob);
@@ -328,8 +614,11 @@
     if (!pin) { S.keys[low(ev.from)] = ev.from_pk; savePins(); }
     if (!S.replay.fresh(b)) return;   // depois da chave: a mensagem que esperou a confirmação da chave nova não conta como repetida
     if (b.d) { if (b.d.call) calls.onSignal(ev.from, b.d, null); return; }
+    if (b.x && (b.x.ty || b.x.rx || b.x.ed || b.x.del)) { const ch0 = S.chans.get("d:" + low(ev.from)); if (ch0) applyX(ch0, b, { hist: !!ev.stored, chan: "main", mine: false }); return; }
+    const f = cleanFile(b.x);
+    if (!b.t && !f) return;
     const ch = dmChannel(ev.from, ev.from_pk);
-    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, at: ev.stored ? b.ts * 1000 : Date.now(), trust: "ok", stored: !!ev.stored, late: !ev.stored && !C.Replay.onTime(b) });
+    addMsg(ch, { id: b.id, n: b.n, k: b.k, t: b.t, ts: b.ts, ttl: b.ttl, p: b.p || {}, re: cleanRe(b.x), f, at: ev.stored ? b.ts * 1000 : Date.now(), trust: "ok", stored: !!ev.stored, late: !ev.stored && !C.Replay.onTime(b) });
     renderLists();
   }
 
@@ -372,20 +661,22 @@
     }
     select(ch.cid);
   }
-  function send(text) {
-    const ch = S.chans.get(S.cur); if (!ch || !text.trim()) return;
-    const ttl = +$("#ttl").value || 0;
-    const extra = { p: { a: S.profile.a, c: S.profile.c } };
-    if (ch.kind === "room") {
-      const c = curChan(ch);
-      if (c.ro && !can(ch, "announce")) return toast("Canal só de leitura: você não tem cargo para escrever aqui", "err");
-      S.net.send({ op: "msg", room: ch.rid, chan: c.id, blob: C.sealRoom(ch.key, S.id, text, ttl, extra, c.id), ttl });
-    } else {
-      if (!ch.pk) return toast("Ainda buscando a chave dessa pessoa", "err");
-      const blob = C.sealDm(S.id, ch.pk, text, ttl, extra);
-      const ref = S.net.send({ op: "dm", to: ch.name, blob });
-      addMsg(ch, { id: "me" + ref + Date.now(), n: S.id.nick, k: S.id.pkB64, t: text, ts: Math.floor(Date.now() / 1000), ttl, p: extra.p, mine: true, at: Date.now(), trust: "ok", ref, status: "enviando" });
+  function send(text, file) {
+    const ch = S.chans.get(S.cur); if (!ch || (!text.trim() && !file)) return;
+    if (ch.kind === "room") { const c = curChan(ch); if (c.ro && !can(ch, "announce")) return toast("Canal só de leitura: você não tem cargo para escrever aqui", "err"); }
+    if (S.editing) {
+      const m = S.editing; S.editing = null; renderReplyBar();
+      if (text.trim() && text !== m.t && findMsg(ch, m.id) === m) act(ch, m, { ed: m.id }, text);
+      return;
     }
+    const ttl = +$("#ttl").value || 0;
+    const x = {};
+    if (S.replyTo) x.re = S.replyTo;
+    if (file) x.f = file;
+    S.replyTo = null; renderReplyBar();
+    S.typingSent = 0;
+    const r = sendRaw(ch, text, ttl, Object.keys(x).length ? x : null);
+    if (r && ch.kind === "dm") addMsg(ch, { id: r.id, n: S.id.nick, k: S.id.pkB64, t: text, ts: Math.floor(Date.now() / 1000), ttl, p: r.p, mine: true, at: Date.now(), trust: "ok", ref: r.ref, status: "enviando", re: x.re || null, f: x.f || null });
   }
   function sendSignalDm(nick, d) {
     const pk = S.keys[low(nick)] || (S.chans.get("d:" + low(nick)) || {}).pk;
@@ -761,7 +1052,7 @@
     for (const x of [...f.friends, ...f.incoming, ...f.outgoing]) notePhoto(x.nick, x.ph || "");
     const tab = S.frTab || (f.incoming.length ? "pedidos" : "online");
     const online = f.friends.filter((x) => x.online), best = f.friends.filter((x) => x.best).length;
-    const row = (x, acts) => `<div class="fr-row">${avatar(x.a, x.c, x.nick)}<div class="grow"><button class="link inline fr-name" data-pf="${esc(x.nick)}" style="color:${esc(AV.colorOf(x.nick, x.c))}">${esc(x.nick)}</button>${tagPill(x.t)}${x.best ? ' <span class="best-star" title="Melhor amigo">★</span>' : ""}<small>${x.online ? '<span class="on-dot"></span> online' : "offline"}</small></div><div class="fr-acts">${acts}</div></div>`;
+    const row = (x, acts) => `<div class="fr-row">${avatar(x.a, x.c, x.nick)}<div class="grow"><button class="link inline fr-name" data-pf="${esc(x.nick)}" style="color:${esc(AV.colorOf(x.nick, x.c))}">${esc(x.nick)}</button>${tagPill(x.t)}${x.best ? ' <span class="best-star" title="Melhor amigo">★</span>' : ""}<small>${x.online ? `<i class="pdot pr-${esc(x.pr || "on")}"></i> ${esc(PRES_NAMES[x.pr || "on"] || "online")}` : "offline"}${x.sx ? ` · <span class="sx">${esc(x.sx)}</span>` : ""}</small></div><div class="fr-acts">${acts}</div></div>`;
     const friendActs = (x) => `<button class="btn sm" data-dm="${esc(x.nick)}">MENSAGEM</button><button class="btn sm ${x.best ? "best-on" : ""}" data-fa="${x.best ? "unbest" : "best"}" data-n="${esc(x.nick)}" title="${x.best ? "Tirar dos melhores amigos" : "Marcar como melhor amigo (até 4)"}">${x.best ? "★" : "☆"}</button><button class="btn sm ghost" data-fa="remove" data-n="${esc(x.nick)}" title="Desfazer amizade">✕</button>`;
     let body = "";
     if (tab === "online" || tab === "todos") {
@@ -830,6 +1121,7 @@
   // ------------------------------------------------------------------ desenho: lista lateral
   function renderMe() {
     $("#meAv").outerHTML = `<span class="av" id="meAv" style="--c:${esc(S.profile.c)}">${AV.svg(S.profile.a, S.profile.c)}</span>`;
+    const pd = $("#mePres"); if (pd) { pd.className = "pdot big pr-" + S.pres; pd.title = "Seu status: " + PRES_NAMES[S.pres] + " (clique para mudar)"; }
     $("#meNick").textContent = S.id.nick;
     $("#meNick").style.color = S.profile.c;
   }
@@ -845,7 +1137,7 @@
     const inCall = calls.active();
     const item = (c) => `<button class="item ${c.cid === S.cur ? "active" : ""}" data-cid="${esc(c.cid)}">
       ${c.kind === "room" ? `<span class="ic">${c.pw ? "🔒" : "#"}</span>` : avatar(((c.msgs.filter((m) => !m.mine && m.p).at(-1) || {}).p || {}).a, ((c.msgs.filter((m) => !m.mine && m.p).at(-1) || {}).p || {}).c, c.name)}
-      <span class="grow">${esc(c.name)}</span>${inCall && ((inCall.kind === "room" && inCall.target === c.rid) || (inCall.kind === "dm" && low(inCall.target) === low(c.name))) ? '<span class="live">●</span>' : ""}${c.unread ? `<em>${c.unread}</em>` : ""}</button>`;
+      <span class="grow">${esc(c.name)}</span>${c.ment ? '<em class="ment" title="Mencionaram você">@</em>' : ""}${inCall && ((inCall.kind === "room" && inCall.target === c.rid) || (inCall.kind === "dm" && low(inCall.target) === low(c.name))) ? '<span class="live">●</span>' : ""}${c.unread ? `<em>${c.unread}</em>` : ""}</button>`;
     $("#roomList").innerHTML = rooms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
     $("#dmList").innerHTML = dms.map(item).join("") || '<p class="empty-s">Nenhuma ainda</p>';
     $("#navLobby").classList.toggle("active", S.cur === "lobby");
@@ -860,11 +1152,15 @@
   function select(cid) {
     S.cur = S.chans.has(cid) ? cid : cid === "admin" && S.admin ? "admin" : cid === "settings" ? "settings" : cid === "friends" ? "friends" : "lobby";
     const ch = S.chans.get(S.cur);
-    if (ch) ch.unread = 0;
+    if (ch) { ch.unread = 0; ch.ment = 0; }
     $("#composer").hidden = !ch;
+    S.replyTo = null; S.editing = null; renderReplyBar();
+    $("#searchBar").hidden = true; $("#searchQ").value = ""; S.search = "";
+    $("#mentionPop").hidden = true;
     if (ch) $("#input").placeholder = ch.kind === "room" ? `Mensagem em #${chName(ch, curChan(ch))}` : `Mensagem privada para ${ch.name}`;
     if (ch && ch.kind === "room") { ch.cunread[ch.cur] = 0; ch.unread = Object.values(ch.cunread).reduce((a, b) => a + b, 0); }
     renderLists(); renderTop(); renderView(); renderMembers(); renderChanbar();
+    renderTyping();
     if (ch && window.innerWidth > 700) $("#input").focus();
     if (S.cur === "lobby" && Date.now() - S.roomsAt > 10000 && S.net) S.net.send({ op: "rooms" });
   }
@@ -879,13 +1175,13 @@
     if (ch.kind === "room") {
       const cc = curChan(ch);
       $("#top").innerHTML = `${burger}<button class="mini chanbtn" id="chanBtn" title="Canais">☷</button><div class="grow"><h2>${cc.ro ? "📢 " : "# "}${esc(chName(ch, cc))}</h2><small>${esc(ch.name)}${ch.pub || S.rooms.some((r) => low(r.name) === low(ch.name)) ? " · pública" : ch.pw ? " · com senha" : " · fora da lista"} · ${esc(HIST[cc.history] || "sem histórico")}${cc.ro ? " · só leitura" : ""}${ch.topic ? " · " + esc(ch.topic) : ""}</small></div>
-        <button class="mini" id="membersBtn" title="Quem está na sala">👥</button><button class="mini" id="roomMenu" title="Configurações da sala">⚙</button>`;
+        <button class="mini" id="searchBtn" title="Buscar nas mensagens (Ctrl+F)">🔍</button><button class="mini" id="membersBtn" title="Quem está na sala">👥</button><button class="mini" id="roomMenu" title="Configurações da sala">⚙</button>`;
     } else {
       const mine = c && c.kind === "dm" && low(c.target) === low(ch.name);
       const fp = ch.pk ? C.fingerprint(C.ub64(ch.pk)) : "";
       $("#top").innerHTML = `${burger}<div class="grow"><h2>${esc(ch.name)}</h2><small title="Confira com a pessoa por outro meio">chave ${esc(fp)}</small></div>
         ${calls.supported() ? `<button class="btn ${mine ? "danger" : ""}" id="callBtn">${mine ? (c.ringing ? "CANCELAR" : "DESLIGAR") : "LIGAR"}</button>` : ""}
-        <button class="mini" id="dmMenu" title="Opções">⋯</button>`;
+        <button class="mini" id="searchBtn" title="Buscar nas mensagens (Ctrl+F)">🔍</button><button class="mini" id="dmMenu" title="Opções">⋯</button>`;
     }
     bindTop();
   }
@@ -893,6 +1189,7 @@
     const ch = S.chans.get(S.cur);
     const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
     on("#burger", () => { $("#side").classList.add("open"); $("#scrim").hidden = false; });
+    on("#searchBtn", () => $("#searchBar").hidden ? openSearch() : closeSearch());
     on("#membersBtn", () => { S.membersOpen = !membersVisible(); store.set("holo.members", S.membersOpen); renderMembers(); });
     on("#callBtn", async () => {
       const c = calls.active();
@@ -954,17 +1251,24 @@
     if (m.sys || m.mine || !S.id || !m.t) return false;
     return new RegExp("(^|[^\\w.-])@?" + reEsc(S.id.nick) + "(?![\\w-])", "i").test(m.t);
   }
-  function msgHtml(m, prev) {
-    const sep = !prev || dayKey(prev.at || 0) !== dayKey(m.at || Date.now()) ? `<div class="daysep"><span>${esc(dayLabel(m.at || Date.now()))}</span></div>` : "";
+  const quoteHtml = (m) => m.re ? `<button class="quote" type="button" data-goto="${esc(m.re.id)}" title="Ir para a mensagem"><b>↩ ${esc(m.re.n)}</b> ${esc(m.re.t || "")}</button>` : "";
+  const bodyHtml = (m) => m.deleted ? '<div class="text deleted">mensagem apagada</div>'
+    : `${m.f ? fileHtml(m.f) : ""}${m.t ? `<div class="text">${textHtml(m.t)}${m.edited ? ' <span class="edited" title="Mensagem editada">(editada)</span>' : ""}</div>` : ""}`;
+  const reactHtml = (m) => m.rx && Object.keys(m.rx).length ? `<div class="reacts">${Object.entries(m.rx).map(([e, l]) => `<button class="react ${l.some((n) => low(n) === low(S.id.nick)) ? "me" : ""}" type="button" data-rx="${esc(e)}" title="${esc(l.join(", "))}">${esc(e)} <span>${l.length}</span></button>`).join("")}</div>` : "";
+  const actsHtml = (m) => m.deleted ? "" : `<div class="acts"><button type="button" data-act="reply" title="Responder">↩</button><button type="button" data-act="react" title="Reagir">☺</button>${m.mine && m.k === S.id.pkB64 && !m.exp ? `${m.t || !m.f ? '<button type="button" data-act="edit" title="Editar">✎</button>' : ""}<button type="button" data-act="del" title="Apagar para todos">🗑</button>` : ""}</div>`;
+  function msgHtml(m, prev, noSep) {
+    const newDay = !prev || dayKey(prev.at || 0) !== dayKey(m.at || Date.now());
+    const sep = newDay && !noSep ? `<div class="daysep"><span>${esc(dayLabel(m.at || Date.now()))}</span></div>` : "";
     if (m.sys) return sep + `<div class="sys">${esc(m.t)}</div>`;
+    const inner = quoteHtml(m) + bodyHtml(m) + reactHtml(m);
     // mensagens seguidas da mesma pessoa (até 5 min) ficam juntas, sem repetir nome e avatar
-    if (!sep && prev && !prev.sys && prev.n === m.n && prev.trust === m.trust && m.at - prev.at < 300000 && !m.exp && !prev.exp) {
+    if (!newDay && prev && !prev.sys && prev.n === m.n && prev.trust === m.trust && m.at - prev.at < 300000 && !m.exp && !prev.exp && !m.re) {
       return `<div class="msg cont ${m.mine ? "mine" : ""} ${mentionsMe(m) ? "mention" : ""}" data-id="${esc(m.id)}"><time class="side-time" title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${fmtTime(m.at)}</time>
-        <div class="body">${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}<div class="text">${textHtml(m.t)}</div></div></div>`;
+        <div class="body">${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}${inner}</div>${actsHtml(m)}</div>`;
     }
-    return sep + msgFull(m);
+    return sep + msgFull(m, inner);
   }
-  function msgFull(m) {
+  function msgFull(m, inner) {
     const room = S.chans.get(S.cur);
     const color = room && room.kind === "room" ? nickColor(room, m.n, m.p) : AV.colorOf(m.n, m.p && m.p.c);
     const left = m.exp ? Math.max(0, Math.ceil((m.exp - Date.now()) / 1000)) : 0;
@@ -973,7 +1277,7 @@
       ${avatar(m.p && m.p.a, color, m.n)}
       <div class="body"><div class="who"><b style="color:${esc(color)}" data-nick="${esc(m.n)}">${esc(m.n)}</b>${tagPill(tagsOf(m.n))}${warn}<time title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${m.hist || m.stored ? fmtDay(m.at) + " " : ""}${fmtTime(m.at)}</time>
       ${m.exp ? `<span class="ttl" data-exp="${m.exp}">⏳ ${left}s</span>` : ""}${m.late ? '<span class="pend" title="A hora da mensagem está muito diferente da atual">hora estranha</span>' : ""}${m.status ? `<span class="st">${esc(m.status)}</span>` : ""}</div>
-      <div class="text">${textHtml(m.t)}</div></div></div>`;
+      ${inner}</div>${actsHtml(m)}</div>`;
   }
   function renderView() {
     const v = $("#view");
@@ -983,9 +1287,18 @@
     if (S.cur === "settings") return renderSettings(v);
     if (!ch) return renderLobby(v);
     const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 80;
-    const shown = ch.kind === "room" ? ch.msgs.filter((m) => (m.chan || "main") === ch.cur) : ch.msgs;
+    let shown = shownMsgs(ch);
+    const q = S.search;
+    if (q) {
+      shown = shown.filter((m) => !m.sys && !m.deleted && low(`${m.t} ${m.f ? m.f.nm : ""} ${m.n}`).includes(q));
+      $("#searchN").textContent = shown.length ? `${shown.length} ${shown.length === 1 ? "resultado" : "resultados"}` : "nada encontrado";
+      v.innerHTML = `<div class="log searching" id="log">${shown.map((m, i) => msgHtml(m, shown[i - 1])).join("") || '<div class="sys">Nenhuma mensagem com esse texto (a busca olha as mensagens que estão neste aparelho).</div>'}</div>`;
+      bindLog(v); loadImages(); highlight($("#log"), q);
+      v.querySelectorAll("#log .msg").forEach((el) => el.onclick = () => { const id = el.dataset.id; closeSearch(); setTimeout(() => scrollToMsg(id), 50); });
+      return;
+    }
     v.innerHTML = `<div class="log" id="log">${shown.length ? shown.map((m, i) => msgHtml(m, shown[i - 1])).join("") : `<div class="sys">${ch.kind === "room" ? `Início de #${esc(chName(ch, curChan(ch)))} em ${esc(ch.name)}. As mensagens são cifradas: o servidor guarda o histórico (se o canal tiver) sem conseguir ler.` : `Conversa privada com ${esc(ch.name)}. Só vocês dois leem; se ${esc(ch.name)} estiver offline, a mensagem fica guardada (cifrada) até entrar.`}</div>`}</div>`;
-    bindLog(v);
+    bindLog(v); loadImages();
     const jn = $("#jumpNew"); if (jn) { jn.hidden = true; jn.dataset.n = 0; }
     if (atBottom || true) v.scrollTop = v.scrollHeight;
   }
@@ -993,15 +1306,41 @@
     const v = $("#view"), log = $("#log");
     if (!log) return renderView();
     const atBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 120;
-    const list = ch.kind === "room" ? ch.msgs.filter((x) => (x.chan || "main") === ch.cur) : ch.msgs;
+    if (S.search) return;
+    const list = shownMsgs(ch);
     const i = list.indexOf(m);
     log.insertAdjacentHTML("beforeend", msgHtml(m, i > 0 ? list[i - 1] : null));
-    bindLog(v);
+    bindLog(v); loadImages();
     if (atBottom || m.mine) v.scrollTop = v.scrollHeight;
     else if (!m.sys) { const j = $("#jumpNew"); if (j) { j.hidden = false; j.dataset.n = (+(j.dataset.n || 0) + 1); j.textContent = `↓ ${j.dataset.n} ${j.dataset.n === "1" ? "mensagem nova" : "mensagens novas"}`; } }
   }
   function bindLog(v) {
     v.querySelectorAll("[data-nick]").forEach((b) => b.onclick = () => personMenu(b.dataset.nick));
+    const ch = S.chans.get(S.cur); if (!ch) return;
+    const msgOf = (el) => findMsg(ch, (el.closest(".msg") || {}).dataset ? el.closest(".msg").dataset.id : "");
+    v.querySelectorAll("[data-goto]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); scrollToMsg(b.dataset.goto); });
+    v.querySelectorAll("[data-rx]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const m = msgOf(b); if (m) toggleReact(ch, m, b.dataset.rx); });
+    v.querySelectorAll("[data-fdl]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); const f = S.fileMeta.get(b.dataset.fdl); if (f) saveFile(f); });
+    v.querySelectorAll(".fimg[data-fid]").forEach((b) => b.onclick = () => { const f = S.fileMeta.get(b.dataset.fid); if (f) viewImage(f); });
+    v.querySelectorAll("[data-act]").forEach((b) => b.onclick = (e) => {
+      e.stopPropagation();
+      const m = msgOf(b); if (!m) return;
+      const a = b.dataset.act;
+      if (a === "reply") startReply(m);
+      else if (a === "edit") startEdit(m);
+      else if (a === "del") delMsg(ch, m);
+      else if (a === "react") {
+        document.querySelectorAll(".rxpop").forEach((x) => x.remove());
+        const pop = document.createElement("div"); pop.className = "rxpop";
+        pop.innerHTML = REACTS.map((em) => `<button type="button" data-e="${em}">${em}</button>`).join("");
+        document.body.appendChild(pop);
+        const rc = b.getBoundingClientRect();
+        pop.style.top = Math.max(8, rc.top - pop.offsetHeight - 6) + "px";
+        pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, rc.right - pop.offsetWidth)) + "px";
+        pop.querySelectorAll("[data-e]").forEach((x) => x.onclick = () => { pop.remove(); toggleReact(ch, m, x.dataset.e); });
+        setTimeout(() => document.addEventListener("pointerdown", function off(ev) { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+      }
+    });
   }
   function renderLobby(v) {
     const list = S.rooms;
@@ -1030,7 +1369,7 @@
       if (!groups.has(r.id)) groups.set(r.id, { r, list: [] });
       groups.get(r.id).list.push([n, p]);
     }
-    el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "NA SALA" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}">${avatar(p.a, p.c, n)}<span class="grow" style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
+    el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "NA SALA" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}"><span class="pwrap">${avatar(p.a, p.c, n)}<i class="pdot pr-${esc(p.pr || "on")}" title="${esc(PRES_NAMES[p.pr || "on"] || "")}"></i></span><span class="grow"><span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${p.sx ? `<small class="sx">${esc(p.sx)}</small>` : ""}</span>${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
     el.querySelectorAll("[data-nick]").forEach((b) => b.onclick = () => personMenu(b.dataset.nick));
   }
   const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -1429,7 +1768,7 @@
     };
     draw();
     const bio = $("#pfBio", body), stt = $("#pfStatus", body);
-    bio.value = me.bio || ""; stt.value = me.status || "";
+    bio.value = me.bio || ""; stt.value = me.status || ""; S.myStatus = me.status || "";
     const count = () => { $("#pfBioN", body).textContent = `(${bio.value.length}/300)`; };
     bio.oninput = count; count();
     $("#pfView", body).onclick = () => personMenu(S.id.nick);
@@ -1484,7 +1823,10 @@
   function settingsAlerts(body) {
     body.innerHTML = `<section class="set-card"><h3>Avisos</h3>
         <label class="check"><input type="checkbox" id="sSound" ${S.settings.sound ? "checked" : ""}> Som de mensagem</label>
-        <label class="check"><input type="checkbox" id="sNotif" ${S.settings.notify ? "checked" : ""}> Notificação quando a janela estiver em segundo plano</label></section>
+        <label class="check"><input type="checkbox" id="sNotif" ${S.settings.notify ? "checked" : ""}> Notificação quando a janela estiver em segundo plano</label>
+        ${pushOk() ? `<label class="check"><input type="checkbox" id="sPush" ${store.get("holo.push", false) ? "checked" : ""}> Avisar neste aparelho mesmo com o Holo fechado (mensagens privadas)</label>
+        <p class="mute small">O aviso diz só "mensagem privada nova": o texto continua cifrado e o servidor não lê. No iPhone, primeiro adicione o site à Tela de Início (Compartilhar › Adicionar à Tela de Início) e abra por lá. Em "não perturbe", nada chega.</p>` : ""}
+        <label class="check"><input type="checkbox" id="sTyping" ${S.settings.typing ? "checked" : ""}> Mostrar para os outros quando estou digitando</label></section>
       <section class="set-card"><h3>Calls</h3>
         <label class="field">Quem pode me ligar<select id="sCalls"><option value="contacts">Quem está nas minhas salas ou já falou comigo no privado</option><option value="all">Qualquer pessoa</option><option value="none">Ninguém</option></select></label>
         <label class="check"><input type="checkbox" id="sRelay" ${store.get("holo.relayOnly", false) ? "checked" : ""}> Esconder meu IP nas calls (só funciona se o servidor tiver TURN)</label></section>
@@ -1493,6 +1835,9 @@
     $("#sSound", body).onchange = (e) => { S.settings.sound = e.target.checked; saveSettings(); };
     $("#sNotif", body).onchange = async (e) => { if (e.target.checked && window.Notification && Notification.permission !== "granted") { const p = await Notification.requestPermission(); if (p !== "granted") { e.target.checked = false; return toast("O navegador não permitiu notificações", "err"); } } S.settings.notify = e.target.checked; saveSettings(); };
     $("#sCalls", body).onchange = (e) => { S.settings.calls = e.target.value; saveSettings(); };
+    $("#sTyping", body).onchange = (e) => { S.settings.typing = e.target.checked; saveSettings(); };
+    const sp = $("#sPush", body);
+    if (sp) sp.onchange = async (e) => { const on = e.target.checked; sp.disabled = true; try { await pushSet(on); toast(on ? "Pronto: este aparelho avisa as mensagens privadas" : "Avisos com o Holo fechado desligados", "ok"); } catch (err) { e.target.checked = !on; toast(err.message || "não deu para ligar os avisos", "err"); } finally { sp.disabled = false; } };
     $("#sRelay", body).onchange = (e) => store.set("holo.relayOnly", e.target.checked);
     const sg = $("#sSrvGo", body);
     if (sg) sg.onclick = () => { let u = $("#sSrv", body).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); for (const k of ["holo.id", "holo.rooms", "holo.dms", "holo.dmlog"]) store.del(k); location.reload(); };
@@ -1796,6 +2141,17 @@
     const input = $("#input");
     $("#composer").onsubmit = (e) => { e.preventDefault(); const t = input.value; if (!t.trim()) return; send(t); input.value = ""; input.style.height = ""; };
     input.onkeydown = (e) => {
+      const mp = $("#mentionPop");
+      if (!mp.hidden && (e.key === "Enter" || e.key === "Tab")) { const b = mp.querySelector("button.sel") || mp.querySelector("button"); if (b) { e.preventDefault(); b.dispatchEvent(new Event("pointerdown")); return; } }
+      if (!mp.hidden && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault(); const bs = [...mp.querySelectorAll("button")], i = bs.findIndex((x) => x.classList.contains("sel"));
+        bs.forEach((x) => x.classList.remove("sel")); bs[(i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length].classList.add("sel"); return;
+      }
+      if (e.key === "Escape") { if (!mp.hidden) { mp.hidden = true; return; } if (S.editing || S.replyTo) { e.preventDefault(); cancelReply(); return; } }
+      if (e.key === "ArrowUp" && !input.value) {    // seta para cima com o campo vazio: edita a sua última mensagem
+        const ch = S.chans.get(S.cur), m = ch && shownMsgs(ch).filter((x) => x.mine && !x.deleted && x.t && !x.exp && x.k === S.id.pkB64).at(-1);
+        if (m) { e.preventDefault(); startEdit(m); return; }
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); return; }
       if (e.key === "Tab" && !e.shiftKey) {
         // completa o nick de quem está na sala (ou da conversa privada)
@@ -1815,7 +2171,42 @@
     const view = $("#view"), jump = $("#jumpNew");
     view.addEventListener("scroll", () => { if (!jump.hidden && view.scrollHeight - view.scrollTop - view.clientHeight < 60) { jump.hidden = true; jump.dataset.n = 0; } }, { passive: true });
     jump.onclick = () => { view.scrollTo({ top: view.scrollHeight, behavior: "smooth" }); jump.hidden = true; jump.dataset.n = 0; };
-    input.oninput = () => { input.style.height = ""; input.style.height = Math.min(160, input.scrollHeight) + "px"; };
+    input.oninput = () => { input.style.height = ""; input.style.height = Math.min(160, input.scrollHeight) + "px"; typed(); mentionSuggest(); };
+    // @: sugestões de quem está na sala
+    const mentionSuggest = () => {
+      const mp = $("#mentionPop"), ch = S.chans.get(S.cur);
+      const pos = input.selectionStart, w = input.value.slice(0, pos).match(/(^|\s)@([\p{L}\p{N}_.-]{0,24})$/u);
+      if (!ch || ch.kind !== "room" || !w) { mp.hidden = true; return; }
+      const hits = [...ch.members.keys()].filter((n) => low(n) !== low(S.id.nick) && low(n).startsWith(low(w[2]))).sort().slice(0, 6);
+      if (!hits.length) { mp.hidden = true; return; }
+      mp.innerHTML = hits.map((n, i) => `<button type="button" class="${i ? "" : "sel"}" data-n="${esc(n)}">${avatar((ch.members.get(n) || {}).a, (ch.members.get(n) || {}).c, n)}<span>${esc(n)}</span></button>`).join("");
+      mp.hidden = false;
+      mp.querySelectorAll("button").forEach((b) => b.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        const start = pos - w[2].length;
+        const add = b.dataset.n + " ";
+        input.value = input.value.slice(0, start) + add + input.value.slice(pos);
+        input.selectionStart = input.selectionEnd = start + add.length;
+        mp.hidden = true; input.focus();
+      }));
+    };
+    input.addEventListener("blur", () => setTimeout(() => { $("#mentionPop").hidden = true; }, 150));
+    input.addEventListener("paste", (e) => { const f = [...((e.clipboardData && e.clipboardData.files) || [])][0]; if (f) { e.preventDefault(); sendFile(f).catch((err) => toast(err.message, "err")); } });
+    const main = $("#main");
+    main.addEventListener("dragover", (e) => { if (S.chans.get(S.cur) && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); main.classList.add("dropping"); } });
+    main.addEventListener("dragleave", (e) => { if (e.target === main || !main.contains(e.relatedTarget)) main.classList.remove("dropping"); });
+    main.addEventListener("drop", (e) => { main.classList.remove("dropping"); const f = e.dataTransfer.files[0]; if (f && S.chans.get(S.cur)) { e.preventDefault(); sendFile(f).catch((err) => toast(err.message, "err")); } });
+    $("#fileBtn").onclick = () => $("#fileIn").click();
+    $("#fileIn").onchange = () => { const f = $("#fileIn").files[0]; $("#fileIn").value = ""; if (f) sendFile(f).catch((err) => toast(err.message, "err")); };
+    $("#searchQ").oninput = () => { S.search = low($("#searchQ").value.trim()); renderView(); };
+    $("#searchQ").onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); closeSearch(); $("#input").focus(); } };
+    $("#searchX").onclick = closeSearch;
+    $("#mePres").onclick = (e) => { e.stopPropagation(); presMenu(); };
+    for (const ev of ["keydown", "pointerdown", "focus"]) window.addEventListener(ev, activity, { passive: true });
+    setInterval(() => {
+      if (S.net && S.pres === "on" && !S.autoAway && Date.now() - S.lastAct > 10 * 60000) { S.autoAway = true; setPres("away", false); }
+      if (S.updDeadline && !$("#updWarn").hidden) renderUpdWarn();
+    }, 60000);
     $("#navLobby").onclick = () => { select("lobby"); closeDrawers(); };
     $("#navAdmin").onclick = () => { select("admin"); closeDrawers(); };
     $("#navFriends").onclick = () => { refreshFriends(); select("friends"); closeDrawers(); };
@@ -1828,6 +2219,7 @@
     document.addEventListener("keydown", (e) => {
       if (!S.net) return;
       const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === "f" && S.chans.get(S.cur)) { e.preventDefault(); openSearch(); return; }
       if (e.ctrlKey && e.shiftKey && k === "x") { e.preventDefault(); panic(); }
       else if (e.ctrlKey && k === "j") { e.preventDefault(); roomDialog(true); }
       else if (e.ctrlKey && k === "d") { e.preventDefault(); dmDialog(); }
@@ -1843,6 +2235,7 @@
       if (gone) renderView();
       else document.querySelectorAll("[data-exp]").forEach((el) => { el.textContent = "⏳ " + Math.max(0, Math.ceil((+el.dataset.exp - now) / 1000)) + "s"; });
       if (calls.active()) renderCallbar();
+      const tc = S.chans.get(S.cur); if (tc && tc.typing && tc.typing.size) { for (const [n, v] of tc.typing) if (v.until < now) tc.typing.delete(n); renderTyping(); } else if ($("#typing").classList.contains("on")) renderTyping();
     }, 1000);
     setInterval(() => { if (S.net && S.cur === "lobby" && !document.hidden) S.net.send({ op: "rooms" }); }, 30000);
     window.addEventListener("beforeunload", () => { if (S.net && S.net.token) { const body = JSON.stringify({ op: "bye", token: S.net.token }); if (!MODULE && navigator.sendBeacon) navigator.sendBeacon(SERVER, new Blob([body], { type: "application/json" })); } });
@@ -1866,7 +2259,7 @@
     $("#muGo").focus();
   }
   async function checkUpdate() {
-    try { const r = await transport({ op: "info" }, 10000); if (r && r.min_client && window.HoloNet.verLess(VERSION, r.min_client)) mustUpdate(); } catch {}
+    try { versionCheck(await transport({ op: "info" }, 10000)); } catch {}
   }
 
   // ------------------------------------------------------------------ início
@@ -1881,6 +2274,6 @@
     checkUpdate();
     setInterval(() => { if (!document.hidden) checkUpdate(); }, 10 * 60000);
   }).catch((e) => { document.body.innerHTML = `<p style="color:#ff5560;padding:24px;font-family:sans-serif">O HOLO não conseguiu abrir a criptografia neste navegador: ${esc(e && e.message || e)}</p>`; });
-  S.calls = calls; S.api = { openDm, joinRoom, send };
+  S.calls = calls; S.api = { openDm, joinRoom, send, versionCheck };
   window.__holo = S; // só para depuração e testes (tests/call_test.js)
 })();

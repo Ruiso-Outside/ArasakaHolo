@@ -1,0 +1,11 @@
+{
+  "name": "ARASAKA HOLO",
+  "short_name": "Holo",
+  "description": "Chat em salas, cifrado de ponta a ponta",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#050506",
+  "theme_color": "#050506",
+  "icons": [{ "src": "assets/arasaka-holo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

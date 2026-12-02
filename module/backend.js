@@ -8,7 +8,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const MAX_BODY = 512 * 1024;
+const MAX_BODY = 6 * 1024 * 1024;   // arquivos na conversa (até 4 MB, em base64)
 
 function legacyKeyPath() {
   if (process.env.ARASAKA_HOLO_HOME) return path.join(process.env.ARASAKA_HOLO_HOME, "identity.key");
@@ -47,7 +47,7 @@ exports.activate = (ctx) => {
     const body = JSON.stringify(data);
     if (body.length > MAX_BODY) throw new Error("mensagem grande demais");
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), Math.min(60000, Math.max(3000, +timeout || 15000)));
+    const t = setTimeout(() => ctl.abort(), Math.min(180000, Math.max(3000, +timeout || 15000)));
     try {
       const r = await fetch(u.href, { method: "POST", headers: { "content-type": "application/json", "user-agent": "ARASAKA-HOLO" }, body, signal: ctl.signal, redirect: "error" });
       const text = await r.text();

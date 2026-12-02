@@ -72,9 +72,10 @@
   const dmCtx = (fromPk, toPk) => `dm|${fromPk}|${toPk}`;
 
   function signedPayload(id, ctx, text, ttl, extra) {
-    const body = { v: MSG_V, n: id.nick, k: id.pkB64, c: ctx, t: String(text).slice(0, MAX_TEXT), ts: Math.floor(Date.now() / 1000), ttl: ttl | 0, id: hex(S.randombytes_buf(8)) };
+    const body = { v: MSG_V, n: id.nick, k: id.pkB64, c: ctx, t: String(text).slice(0, MAX_TEXT), ts: Math.floor(Date.now() / 1000), ttl: ttl | 0, id: (extra && typeof extra.id === "string" && /^[0-9a-f]{16}$/.test(extra.id)) ? extra.id : hex(S.randombytes_buf(8)) };
     if (extra && extra.p) body.p = extra.p;       // perfil: avatar e cor (só aparência)
     if (extra && extra.d) body.d = extra.d;       // sinalização de call (nunca aparece como texto)
+    if (extra && extra.x) body.x = extra.x;       // 2.6: resposta, reação, edição, exclusão, digitando, arquivo
     return S.crypto_sign(enc.encode(JSON.stringify(body)), id.sk);
   }
   function verifyPayload(signed, ctx) {
@@ -84,7 +85,8 @@
     if (body.v !== MSG_V || body.c !== ctx) return null;
     const ok = typeof body.t === "string" && body.t.length <= MAX_TEXT && Number.isInteger(body.ts) && body.ts >= 0
       && Number.isInteger(body.ttl) && body.ttl >= 0 && body.ttl <= 86400 && typeof body.id === "string" && body.id.length >= 8 && body.id.length <= 64
-      && (body.d === undefined || (body.d && typeof body.d === "object")) && (body.p === undefined || (body.p && typeof body.p === "object"));
+      && (body.d === undefined || (body.d && typeof body.d === "object")) && (body.p === undefined || (body.p && typeof body.p === "object"))
+      && (body.x === undefined || (body.x && typeof body.x === "object" && !Array.isArray(body.x)));
     return ok ? body : null;
   }
   function sealRoom(key, id, text, ttl = 0, extra, chan) {
@@ -114,6 +116,17 @@
       const body = verifyPayload(S.crypto_box_open_easy(b.slice(24), b.slice(0, 24), curvePk(senderPk), curveSk(id)), dmCtx(senderPk, id.pkB64));
       return body && body.k === senderPk ? body : null;
     } catch { return null; }
+  }
+
+  // ---------------------------------------------------------------- arquivos (2.6): chave nova por arquivo, que viaja dentro da mensagem
+  const newMsgId = () => hex(S.randombytes_buf(8));
+  function sealFile(bytes) {
+    const key = S.crypto_secretbox_keygen(), nonce = S.randombytes_buf(24);
+    return { key: b64(key), data: b64(concat(nonce, S.crypto_secretbox_easy(bytes, nonce, key))) };
+  }
+  function openFile(dataB64, keyB64) {
+    const b = ub64(dataB64);
+    return S.crypto_secretbox_open_easy(b.slice(24), b.slice(0, 24), ub64(keyB64));
   }
 
   // ---------------------------------------------------------------- conta (nick e senha)
@@ -167,6 +180,6 @@
   function concat(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; }
 
   root.HoloCrypto = { ready, validNick, NICK_RE, MAX_TEXT, POW_BITS, b64, ub64, newSeed, identityFromSeed, fingerprint, exportKey, importKey, needsPassword,
-    roomKey, roomId, sealRoom, openRoom, sealName, openName, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
+    newMsgId, sealFile, openFile, roomKey, roomId, sealRoom, openRoom, sealName, openName, sealDm, openDm, validPk, authSignature, powOk, solvePow, hostId, Replay, strongPassword,
     accountKeys, newSalt, sealSeed, openSeed, normInvite, registerSignature, recoverSignature };
 })(typeof self !== "undefined" ? self : globalThis);

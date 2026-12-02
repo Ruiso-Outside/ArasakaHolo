@@ -58,6 +58,13 @@ Funciona em dois lugares, com a mesma tela:
   - Tela em três qualidades.
   - **Quem pode ligar** fica nas Configurações. O padrão é quem está nas suas salas ou já falou com você no privado.
 - **Autodestruição:** 30 s, 5 min ou 1 h. A mensagem some da tela e também do histórico do servidor.
+- **Responder, reagir, editar e apagar:** passe o mouse na mensagem (no celular, os botões ficam ao lado). Reações: 👍 ❤️ 😂 😮 😢 🔥 👀 🎉. Só quem escreveu edita ou apaga (vale para todos). `↑` com o campo vazio edita a sua última mensagem.
+- **Imagens e arquivos:** botão 📎, colar (`Ctrl+V`) ou arrastar para a conversa. Até 4 MB, cifrados no aparelho com uma chave nova que vai dentro da mensagem: o servidor guarda só os bytes cifrados, por 30 dias (ou até a mensagem se autodestruir).
+- **Digitando…:** aparece para os outros enquanto você escreve (dá para desligar em Configurações › Avisos).
+- **Menções:** escreva `@` e escolha a pessoa. Quem é mencionado vê a mensagem destacada, um `@` na lista de salas e um aviso.
+- **Status:** clique na bolinha ao lado do seu avatar: online, ausente ou não perturbe (sem som e sem notificação), mais um recado curto. Depois de 10 min sem mexer, fica "ausente" sozinho.
+- **Busca:** 🔍 no topo ou `Ctrl+F`. Procura nas mensagens que estão no aparelho (o servidor não consegue ler, então não busca por você).
+- **Aviso no celular/PC com o Holo fechado:** em Configurações › Avisos (só no site). Chega "mensagem privada nova", sem o texto. No iPhone, adicione o site à Tela de Início primeiro.
 - **PÂNICO** (`Ctrl+Shift+X`): sai da call e de todas as salas e apaga as conversas e as salas salvas no aparelho.
 - **Atalhos:**
   - `Ctrl+J` sala;
@@ -102,7 +109,7 @@ node tests/compat_js.js          # o backup da chave do app antigo ainda abre (t
 
 **Versão:**
 - Mude `VERSION` em `web/js/app.js` e crie a tag `vX.Y.Z`. O GitHub monta o módulo e publica o Release, e a Central oferece a atualização sozinha.
-- **Atualização obrigatória:** o servidor tem `MIN_CLIENT` (versão mínima do app). Quem estiver abaixo vê a tela "ATUALIZAÇÃO OBRIGATÓRIA" e não conecta: no site, o botão recarrega a página; na Central, a pessoa atualiza o Holo em **Apps**. A cada versão nova, suba `MIN_CLIENT` para ela no servidor.
+- **Atualização obrigatória:** o servidor tem `MIN_CLIENT` (versão mínima do app). Quando ela sobe, quem está abaixo vê por 10 min o aviso "atualize" (configurável em `aviso_atualizacao`) e depois a tela "ATUALIZAÇÃO OBRIGATÓRIA", sem conectar: no site, o botão recarrega a página; na Central, a pessoa atualiza o Holo em **Apps**. A cada versão nova, suba `MIN_CLIENT` para ela no servidor.
 - **Ordem:** primeiro a tag deste repositório (o Release do módulo precisa existir), depois a hospedagem. Senão, quem usa a Central fica sem versão para a qual atualizar.
 
 ## Estrutura

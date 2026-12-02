@@ -8,8 +8,11 @@
   <title>ARASAKA HOLO</title>
   <link rel="icon" href="assets/arasaka-holo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="holo.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#050506">
 </head>
 <body class="booting">
+  <div class="updwarn" id="updWarn" hidden></div>
   <!-- entrada: escolher nick, avatar e cor (e baixar a Central, no site) -->
   <section id="gate" class="gate" hidden>
     <div class="gate-grid">
@@ -78,17 +81,22 @@
       <div id="roomList" class="list"></div>
       <div class="side-title">PRIVADAS <button class="mini" id="newDmBtn" title="Mensagem privada (Ctrl+D)">+</button></div>
       <div id="dmList" class="list"></div>
-      <div class="me" id="meCard" title="Configurações"><span class="av" id="meAv"></span><div class="grow"><b id="meNick"></b><small id="meState">conectando...</small></div><span class="gear">⚙</span></div>
+      <div class="me" id="meCard" title="Configurações"><span class="pwrap"><span class="av" id="meAv"></span><button class="pdot big pr-on" id="mePres" type="button" title="Seu status"></button></span><div class="grow"><b id="meNick"></b><small id="meState">conectando...</small></div><span class="gear">⚙</span></div>
     </aside>
     <main class="main" id="main">
       <header class="top" id="top"></header>
       <div class="banner" id="banner" hidden></div>
+      <div class="searchbar" id="searchBar" hidden><span>🔍</span><input id="searchQ" placeholder="Buscar nesta conversa" maxlength="80" autocomplete="off"><span class="mute small" id="searchN"></span><button class="mini" id="searchX" type="button" title="Fechar (Esc)">✕</button></div>
       <div class="callbar" id="callbar" hidden></div>
       <div class="view" id="view"></div>
       <button class="jump" id="jumpNew" type="button" hidden></button>
       <div class="gifpop" id="gifPop" hidden></div>
+      <div class="mentionpop" id="mentionPop" hidden></div>
+      <div class="typing" id="typing" aria-live="polite"></div>
+      <div class="replybar" id="replyBar" hidden></div>
       <form class="composer" id="composer" hidden>
         <textarea id="input" rows="1" maxlength="4000" placeholder="Mensagem" spellcheck="true"></textarea>
+        <button class="btn gifbtn" type="button" id="fileBtn" title="Enviar imagem ou arquivo (até 4 MB). Também dá para colar ou arrastar">📎</button><input type="file" id="fileIn" hidden>
         <button class="btn gifbtn" type="button" id="gifBtn" title="Enviar um GIF" hidden>GIF</button>
         <select id="ttl" title="Autodestruição">
           <option value="0">∞</option><option value="30">30 s</option><option value="300">5 min</option><option value="3600">1 h</option>

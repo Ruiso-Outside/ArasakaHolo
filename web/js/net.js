@@ -60,7 +60,7 @@
       if (hello.op !== "hello" || hello.auth !== 2) throw new Error("este servidor é de uma versão antiga do HOLO");
       const bits = +hello.pow;
       if (!(bits >= 0 && bits <= 24)) throw new Error("o servidor pediu uma prova de trabalho fora do normal");
-      if (hello.min_client && verLess(this.version, hello.min_client)) { const e = new Error("Saiu uma versão nova do Holo e esta ficou desatualizada. Atualize para continuar."); e.code = "old_client"; throw e; }
+      if (hello.min_client && verLess(this.version, hello.min_client) && !(hello.min_at && hello.now < hello.min_at)) { const e = new Error("Saiu uma versão nova do Holo e esta ficou desatualizada. Atualize para continuar."); e.code = "old_client"; throw e; }
       const id = this.identity;
       const auth = (pow) => ({ op: "auth", v: 2, cv: this.version, challenge: hello.challenge, nick: id.nick, pk: id.pkB64, pow, sig: C().authSignature(id, hello.challenge, this.host), avatar: this.profile.a | 0, color: this.profile.c || "" });
       let r;
