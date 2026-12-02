@@ -2,7 +2,7 @@
  * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
-  const VERSION = "2.8.0";
+  const VERSION = "2.8.1";
   const C = window.HoloCrypto, AV = window.HoloAvatars;
   const MODULE = !!window.piphin;
   const DEFAULT_SERVER = "https://piphin.online/";
@@ -2535,7 +2535,9 @@
       <section class="set-card"><h3>Calls</h3>
         <label class="field">Quem pode me ligar<select id="sCalls"><option value="contacts">Quem está nas minhas salas ou já falou comigo no privado</option><option value="all">Qualquer pessoa</option><option value="none">Ninguém</option></select></label>
         <label class="check"><input type="checkbox" id="sRelay" ${store.get("holo.relayOnly", false) ? "checked" : ""}> Esconder meu IP nas calls (só funciona se o servidor tiver TURN)</label>
-        <label class="check"><input type="checkbox" id="sNs" ${store.get("holo.audioOpts", {}).ns !== false ? "checked" : ""}> Supressão de ruído (tira barulho de fundo: ventilador, teclado)</label>
+        <label class="field">Supressão de ruído (ventilador, chiado, teclado)<select id="sNr"><option value="ia">Forte: IA (RNNoise), recomendado</option><option value="nav">Leve: a do navegador</option><option value="off">Desligada</option></select></label>
+        <label class="check"><input type="checkbox" id="sGate" ${window.HoloCalls.audioOpts().gate ? "checked" : ""}> Silêncio entre as falas (fecha o microfone quando você não está falando)</label>
+        <div class="row"><button class="btn sm" id="sMicTest">🎙 TESTAR MEU MICROFONE</button><span class="mute small" id="sMicMsg">grava 5 s e toca como fica sem e com o supressor</span></div><div id="sMicOut"></div>
         <label class="check"><input type="checkbox" id="sEc" ${store.get("holo.audioOpts", {}).ec !== false ? "checked" : ""}> Cancelamento de eco (para quem usa caixa de som)</label>
         <label class="check"><input type="checkbox" id="sAgc" ${store.get("holo.audioOpts", {}).agc !== false ? "checked" : ""}> Ajuste automático do volume do microfone</label>
         <label class="check"><input type="checkbox" id="sPtt" ${store.get("holo.ptt", false) ? "checked" : ""}> Apertar para falar: o microfone só abre enquanto a tecla está apertada</label>
@@ -2550,12 +2552,34 @@
     const sp = $("#sPush", body);
     if (sp) sp.onchange = async (e) => { const on = e.target.checked; sp.disabled = true; try { await pushSet(on); toast(on ? "Pronto: este aparelho avisa as mensagens privadas" : "Avisos com o Holo fechado desligados", "ok"); } catch (err) { e.target.checked = !on; toast(err.message || "não deu para ligar os avisos", "err"); } finally { sp.disabled = false; } };
     $("#sRelay", body).onchange = (e) => store.set("holo.relayOnly", e.target.checked);
-    const ao = () => store.set("holo.audioOpts", { ns: $("#sNs", body).checked, ec: $("#sEc", body).checked, agc: $("#sAgc", body).checked });
-    for (const id of ["#sNs", "#sEc", "#sAgc"]) $(id, body).onchange = ao;
+    $("#sNr", body).value = window.HoloCalls.audioOpts().nr;
+    const ao = () => { store.set("holo.audioOpts", { nr: $("#sNr", body).value, gate: $("#sGate", body).checked, ec: $("#sEc", body).checked, agc: $("#sAgc", body).checked }); const c = calls.active(); if (c && c.chain) c.chain.set({ gate: $("#sGate", body).checked }); };
+    for (const id of ["#sNr", "#sGate", "#sEc", "#sAgc"]) $(id, body).onchange = ao;
+    $("#sMicTest", body).onclick = () => micTest(body);
     $("#sPtt", body).onchange = (e) => { store.set("holo.ptt", e.target.checked); calls.setPtt(e.target.checked); };
     $("#sPttKey", body).onclick = (e) => { const b = e.target; b.textContent = "aperte uma tecla…"; const h = (k) => { k.preventDefault(); store.set("holo.pttKey", k.code); b.textContent = k.code; window.removeEventListener("keydown", h, true); }; window.addEventListener("keydown", h, true); };
     const sg = $("#sSrvGo", body);
     if (sg) sg.onclick = () => { let u = $("#sSrv", body).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); for (const k of ["holo.id", "holo.rooms", "holo.dms", "holo.dmlog"]) store.del(k); location.reload(); };
+  }
+  // grava 5 s do microfone e toca: como sai sem nada e como sai com o supressor escolhido
+  async function micTest(body) {
+    const btn = $("#sMicTest", body), msg = $("#sMicMsg", body), out = $("#sMicOut", body);
+    if (!window.MediaRecorder) return toast("Este navegador não grava áudio", "err");
+    const o = window.HoloCalls.audioOpts();
+    let raw, chain = null;
+    try { raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: o.ec, noiseSuppression: o.nr === "nav", autoGainControl: o.agc, channelCount: 1 } }); }
+    catch (e) { return toast(micError(e), "err"); }
+    btn.disabled = true;
+    try {
+      if (o.nr === "ia") chain = await window.HoloDenoise.chain(raw, { gate: o.gate });
+      const rec = (stream) => new Promise((res) => { const ch = []; const mr = new MediaRecorder(stream); mr.ondataavailable = (e) => ch.push(e.data); mr.onstop = () => res(new Blob(ch, { type: mr.mimeType })); mr.start(); setTimeout(() => mr.stop(), 5000); });
+      let left = 5; msg.textContent = "Fale normalmente (com o ventilador ligado)… 5"; const t = setInterval(() => { left--; msg.textContent = `Fale normalmente (com o ventilador ligado)… ${left}`; }, 1000);
+      const [a, b] = await Promise.all([rec(new MediaStream(raw.getAudioTracks().map((x) => x.clone()))), rec(chain ? chain.stream : raw)]);
+      clearInterval(t);
+      msg.textContent = chain ? `pronto (supressor rodando ${chain.kind === "worklet" ? "no processador de áudio" : "na página"})` : "pronto";
+      out.innerHTML = `<div class="mictest"><div><b>Sem supressor</b><audio controls src="${URL.createObjectURL(a)}"></audio></div><div><b>${o.nr === "ia" ? "Com o supressor forte" : o.nr === "nav" ? "Com o do navegador" : "Supressão desligada"}${o.nr === "ia" && o.gate ? " + silêncio entre falas" : ""}</b><audio controls src="${URL.createObjectURL(b)}"></audio></div></div>`;
+    } catch (e) { toast("Teste do microfone: " + (e.message || e), "err"); }
+    finally { raw.getTracks().forEach((x) => x.stop()); if (chain) chain.close(); btn.disabled = false; }
   }
   async function settingsDevices(body) {
     body.innerHTML = '<p class="mute">carregando...</p>';

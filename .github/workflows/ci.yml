@@ -15,5 +15,7 @@ jobs:
           for f in web/js/*.js module/*.js scripts/*.js tests/*.js; do node --check "$f"; done
       - name: Backup da chave do app antigo ainda abre
         run: node tests/compat_js.js
+      - name: Supressor de ruído (pula sem a fala de teste)
+        run: node tests/denoise_test.js
       - name: Pacote do módulo
         run: node scripts/build.js

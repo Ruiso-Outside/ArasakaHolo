@@ -15,6 +15,8 @@
   const QUALITY = { leve: { w: 1280, h: 720, fps: 15, br: 1200000 }, normal: { w: 1920, h: 1080, fps: 30, br: 3000000 }, nitido: { w: 2560, h: 1440, fps: 30, br: 6000000 } };
   // mesmo armazenamento da tela (app.js define window.HoloStore: no módulo da Central é um arquivo, não o localStorage)
   const store = { get: (k, d) => root.HoloStore.get(k, d), set: (k, v) => root.HoloStore.set(k, v) };
+  // opções do microfone: nr = "ia" (RNNoise, padrão), "nav" (o do navegador) ou "off"; gate = silêncio entre as falas
+  const audioOpts = () => { const o = { ec: true, agc: true, gate: true, ...store.get("holo.audioOpts", {}) }; if (!o.nr) o.nr = o.ns === false ? "off" : "ia"; return o; };
   const rnd = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
   class Calls {
@@ -55,12 +57,18 @@
       if (this.onVoiceJoin) this.onVoiceJoin(rid, chan);
     }
     async open(c) {
-      const ao = { ns: true, ec: true, agc: true, ...store.get("holo.audioOpts", {}) };
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: ao.ec, noiseSuppression: ao.ns, autoGainControl: ao.agc }, video: false });
+      const ao = audioOpts();
+      const raw = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: ao.ec, noiseSuppression: ao.nr === "nav", autoGainControl: ao.agc, channelCount: 1 }, video: false });
+      // supressor forte (RNNoise + porteira): o que vai para a call é o som já limpo
+      let mic = raw, chain = null;
+      if (ao.nr === "ia" && root.HoloDenoise) {
+        try { chain = await root.HoloDenoise.chain(raw, { gate: ao.gate }); mic = chain.stream; }
+        catch (e) { console.warn("supressor", e); }
+      }
       this.audio = this.audio || new (root.AudioContext || root.webkitAudioContext)();
       if (this.audio.state === "suspended") this.audio.resume().catch(() => {});
       const ptt = !!store.get("holo.ptt", false);
-      this.call = { ...c, peers: new Map(), mic, muted: false, screen: null, cam: false, ptt, talking: false, quality: store.get("holo.quality", "normal"), since: Date.now() };
+      this.call = { ...c, peers: new Map(), mic, raw, chain, muted: false, screen: null, cam: false, ptt, talking: false, quality: store.get("holo.quality", "normal"), since: Date.now() };
       if (ptt) mic.getAudioTracks().forEach((t) => { t.enabled = false; });
       this.meter(mic, (lvl) => { if (this.call) this.call.level = lvl; });
       this.onChange();
@@ -72,6 +80,8 @@
       for (const p of c.peers.values()) { if (c.kind === "dm") this.sendDm(p.nick, { call: "bye", cid: c.cid }); this.closePeer(p); }
       if (c.kind === "dm" && c.ringing) this.sendDm(c.ringing, { call: "bye", cid: c.cid });
       c.mic.getTracks().forEach((t) => t.stop());
+      if (c.raw && c.raw !== c.mic) c.raw.getTracks().forEach((t) => t.stop());
+      if (c.chain) c.chain.close();
       if (c.screen) c.screen.getTracks().forEach((t) => t.stop());
       this.call = null;
       if (text) this.onEnded(text);
@@ -274,5 +284,5 @@
       this.onChange();
     }
   }
-  root.HoloCalls = { Calls, QUALITY };
+  root.HoloCalls = { Calls, QUALITY, audioOpts };
 })(typeof self !== "undefined" ? self : globalThis);

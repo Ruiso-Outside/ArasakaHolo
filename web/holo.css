@@ -538,3 +538,7 @@ pre.code { font: 12.5px/1.45 var(--mono); background: var(--s1); border: 1px sol
   .mini { min-width: 34px; min-height: 34px; }
 }
 .msg { transition: transform .15s; }
+.mictest { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.mictest div { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line2); background: var(--s1); }
+.mictest audio { width: 100%; height: 34px; }
+@media (max-width: 640px) { .mictest { grid-template-columns: 1fr; } }

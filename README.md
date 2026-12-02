@@ -72,6 +72,7 @@ Funciona em dois lugares, com a mesma tela:
 - **Silenciar sala:** ⚙ da sala › Silenciar (sem som e sem notificação; menção a você continua avisando).
 - **Link de convite:** ⚙ da sala › COPIAR LINK DE CONVITE. Se a sala tem senha, o link leva a senha.
 - **Moderação com tempo:** no perfil de alguém na sala: SILENCIAR (10 min a 7 dias) e banir por 1 h, 1 dia, 7 dias ou para sempre.
+- **Supressor de ruído forte (2.8.1):** o microfone passa por um filtro de graves, pelo RNNoise (IA que separa a voz de ventilador, chiado e teclado) e por uma "porteira" que deixa silêncio entre as falas. Roda no aparelho de quem fala. Em Configurações › Avisos e calls: forte / leve (do navegador) / desligado, e TESTAR MEU MICROFONE (grava 5 s e toca sem e com o supressor).
 - **Calls:** destaque de quem está falando, câmera, supressão de ruído/eco/ganho e "apertar para falar" (tecla à escolha) em Configurações › Avisos e calls.
 - **Aparelhos:** Configurações › Aparelhos mostra onde a conta entrou e desconecta um aparelho (ele esquece a chave).
 - **Cópia das privadas entre aparelhos:** Configurações › Privacidade. Fica no servidor cifrada com a chave da conta.
@@ -132,6 +133,7 @@ pessoas usam: a tela do chat (`web/`, a mesma no site e na Central) e o módulo 
 node scripts/dev-module.js       # a tela no modo "módulo da Central" (http://127.0.0.1:5188/), ligada a um servidor HOLO 2
 node scripts/build.js            # dist/piphin-module-holo-X.zip
 node tests/compat_js.js          # o backup da chave do app antigo ainda abre (tests/fixtures/compat_py.json)
+node tests/denoise_test.js       # supressor de ruído: fala + ventilador (no Windows, a fala é gerada pela voz do sistema)
 # no repositório do servidor: tests/server_test.js (servidor), tests/call_test.js (calls) e tests/ui_test.js (a tela, num navegador de verdade)
 ```
 
@@ -151,4 +153,4 @@ node tests/compat_js.js          # o backup da chave do app antigo ainda abre (t
 ---
 
 Arasaka é marca da CD PROJEKT RED, e a fonte cedge1 usa a licença FontStruct Non-Commercial. A libsodium.js usa a
-licença ISC. Este é um projeto pessoal de fã, sem fins comerciais.
+licença ISC. O supressor de ruído usa o RNNoise (BSD) compilado pelo @jitsi/rnnoise-wasm (Apache 2.0): veja `web/vendor/rnnoise-LICENSE.txt`. Este é um projeto pessoal de fã, sem fins comerciais.

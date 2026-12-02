@@ -2,8 +2,8 @@
  * 1) Aviso no celular/PC com o Holo fechado (Web Push SEM conteúdo: o texto continua cifrado e só abre no app).
  * 2) Abrir sem internet: guarda a tela (html, js, css, ícones) e usa a cópia só quando a rede falha. Nunca guarda
  *    mensagens nem respostas do servidor. */
-const CACHE = "holo-tela-v2.8.0";
-const SHELL = ["./", "index.html", "holo.css", "js/app.js", "js/crypto.js", "js/net.js", "js/calls.js", "js/avatars.js", "js/blake2b.js", "vendor/sodium.js", "vendor/qrcode.js", "assets/arasaka-holo.svg", "assets/holo-192.png", "assets/holo-512.png", "assets/cedge1.ttf", "manifest.webmanifest"];
+const CACHE = "holo-tela-v2.8.1";
+const SHELL = ["./", "index.html", "holo.css", "js/app.js", "js/crypto.js", "js/net.js", "js/calls.js", "js/denoise.js", "vendor/rnnoise-wasm.js", "js/avatars.js", "js/blake2b.js", "vendor/sodium.js", "vendor/qrcode.js", "assets/arasaka-holo.svg", "assets/holo-192.png", "assets/holo-512.png", "assets/cedge1.ttf", "manifest.webmanifest"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
