@@ -21,7 +21,11 @@ exports.activate = (ctx) => {
   // como arquivo e dividiriam o mesmo localStorage, então outro módulo conseguiria ler a chave
   const FILE = path.join(ctx.dataDir, "holo.json");
   let data = {};
-  try { data = JSON.parse(fs.readFileSync(FILE, "utf8")) || {}; } catch { data = {}; }
+  const load = (f) => { const d = JSON.parse(fs.readFileSync(f, "utf8")); if (!d || typeof d !== "object") throw new SyntaxError("arquivo estragado"); return d; };
+  try { data = load(FILE); try { fs.copyFileSync(FILE, FILE + ".bak"); } catch { /* sem disco */ } }
+  catch (e) { // aqui fica a chave (o nick) da pessoa: se o arquivo estragar, volta para a última cópia boa
+    if (e instanceof SyntaxError) { try { fs.copyFileSync(FILE, FILE + ".estragado"); } catch { /* sem disco */ } try { data = load(FILE + ".bak"); } catch { data = {}; } }
+  }
   let timer = null;
   const flush = () => {
     timer = null;
@@ -67,7 +71,7 @@ exports.activate = (ctx) => {
       const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; ArasakaHolo/2.8)", accept }, signal: ctl.signal, redirect: "follow" });
       if (!r.ok || !/^https?:$/.test(new URL(r.url).protocol)) return null;
       const chunks = []; let n = 0;
-      for await (const c of r.body) { chunks.push(c); n += c.length; if (n > max) break; }
+      for await (const c of r.body) { chunks.push(c); n += c.length; if (n > max) { if (accept.startsWith("image/")) return null; break; } } // imagem cortada no meio não serve
       return { type: r.headers.get("content-type") || "", buf: Buffer.concat(chunks).subarray(0, max), url: r.url };
     } catch { return null; } finally { clearTimeout(t); }
   };
