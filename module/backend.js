@@ -1,4 +1,4 @@
-// ARASAKA HOLO // motor do módulo na Arasaka Central.
+// Salas // motor do módulo na Central.
 // A tela é a mesma do site (pasta web/). Este motor só faz o que a página não pode fazer sozinha:
 //   post         leva as requisições do chat até o servidor (a página roda em file://, sem acesso direto)
 //   legacyIdentity  lê a chave do Holo 1.x deste PC, para a pessoa manter o nick
@@ -21,7 +21,11 @@ exports.activate = (ctx) => {
   // como arquivo e dividiriam o mesmo localStorage, então outro módulo conseguiria ler a chave
   const FILE = path.join(ctx.dataDir, "holo.json");
   let data = {};
-  try { data = JSON.parse(fs.readFileSync(FILE, "utf8")) || {}; } catch { data = {}; }
+  const load = (f) => { const d = JSON.parse(fs.readFileSync(f, "utf8")); if (!d || typeof d !== "object") throw new SyntaxError("arquivo estragado"); return d; };
+  try { data = load(FILE); try { fs.copyFileSync(FILE, FILE + ".bak"); } catch { /* sem disco */ } }
+  catch (e) { // aqui fica a chave (o nick) da pessoa: se o arquivo estragar, volta para a última cópia boa
+    if (e instanceof SyntaxError) { try { fs.copyFileSync(FILE, FILE + ".estragado"); } catch { /* sem disco */ } try { data = load(FILE + ".bak"); } catch { data = {}; } }
+  }
   let timer = null;
   const flush = () => {
     timer = null;
@@ -51,7 +55,7 @@ exports.activate = (ctx) => {
     try {
       const r = await fetch(u.href, { method: "POST", headers: { "content-type": "application/json", "user-agent": "ARASAKA-HOLO" }, body, signal: ctl.signal, redirect: "error" });
       const text = await r.text();
-      try { return JSON.parse(text); } catch { throw new Error(r.ok ? "o endereço não é um servidor HOLO" : `o servidor respondeu ${r.status}`); }
+      try { return JSON.parse(text); } catch { throw new Error(r.ok ? "o endereço não é um servidor Salas" : `o servidor respondeu ${r.status}`); }
     } catch (e) {
       if (e.name === "AbortError") throw new Error("o servidor demorou demais para responder");
       if (e.cause && /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EAI_AGAIN/.test(e.cause.code || "")) throw new Error("sem conexão com o servidor (" + e.cause.code + ")");
@@ -59,7 +63,7 @@ exports.activate = (ctx) => {
     } finally { clearTimeout(t); }
   });
 
-  // prévia de link: busca a página NO PC de quem envia (o servidor do Holo não vê o link) e devolve título,
+  // prévia de link: busca a página NO PC de quem envia (o servidor do Salas não vê o link) e devolve título,
   // descrição, site e uma imagem pequena. Só http(s), até 400 KB, 4 s.
   const grab = async (url, accept, max) => {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
@@ -67,7 +71,7 @@ exports.activate = (ctx) => {
       const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; ArasakaHolo/2.8)", accept }, signal: ctl.signal, redirect: "follow" });
       if (!r.ok || !/^https?:$/.test(new URL(r.url).protocol)) return null;
       const chunks = []; let n = 0;
-      for await (const c of r.body) { chunks.push(c); n += c.length; if (n > max) break; }
+      for await (const c of r.body) { chunks.push(c); n += c.length; if (n > max) { if (accept.startsWith("image/")) return null; break; } } // imagem cortada no meio não serve
       return { type: r.headers.get("content-type") || "", buf: Buffer.concat(chunks).subarray(0, max), url: r.url };
     } catch { return null; } finally { clearTimeout(t); }
   };

@@ -1,5 +1,5 @@
 # Publica uma versão quando uma tag vX.Y.Z é enviada (git tag v2.0.0 && git push origin v2.0.0).
-# Pacote: piphin-module-holo-X.zip (a Arasaka Central instala e atualiza sozinha). O servidor fica num repositório privado.
+# Pacote: piphin-module-holo-X.zip (a Central instala e atualiza sozinha). O servidor fica num repositório privado.
 name: Release
 on:
   push:
@@ -24,4 +24,4 @@ jobs:
       - name: Cria o Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/piphin-module-holo-*.zip --title "ARASAKA HOLO $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/piphin-module-holo-*.zip --title "Salas $GITHUB_REF_NAME" --generate-notes
