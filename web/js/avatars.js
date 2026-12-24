@@ -1,4 +1,4 @@
-/* ARASAKA HOLO // avatares (desenhos próprios em traço, 24x24) e cores dos nicks. */
+/* FOGUEIRA // avatares (desenhos próprios em traço, 24x24) e cores dos nicks. */
 (function (root) {
   "use strict";
   const A = [

@@ -1,5 +1,5 @@
-/* ARASAKA HOLO // interface do chat. A mesma tela roda no site (fetch para o próprio servidor) e no módulo da
- * Arasaka Central (window.piphin: o motor do módulo faz as requisições). */
+/* Fogueira // interface do chat. A mesma tela roda no site (fetch para o próprio servidor) e no módulo da
+ * Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
   const VERSION = "2.8.1";
@@ -50,12 +50,14 @@
   S.drafts = store.get("holo.drafts", {});      // rascunho por conversa
   S.settings.folders = S.settings.folders || []; // pastas de salas: [{ name, rids: [], open }]
   // aparência: tema escolhido (vale antes de entrar também)
-  const THEMES = { arasaka: "Arasaka (vermelho)", militech: "Militech (azul)", netrunner: "Netrunner (verde)", contraste: "Alto contraste" };
-  document.documentElement.dataset.theme = THEMES[S.settings.theme] ? S.settings.theme : "arasaka";
+  const THEMES = { fogueira: "Fogueira (laranja)", luar: "Luar (azul)", mata: "Mata (verde)", contraste: "Alto contraste" };
+  const OLD_THEMES = { arasaka: "fogueira", militech: "luar", netrunner: "mata" };   // nomes de antes
+  if (OLD_THEMES[S.settings.theme]) S.settings.theme = OLD_THEMES[S.settings.theme];
+  document.documentElement.dataset.theme = THEMES[S.settings.theme] ? S.settings.theme : "fogueira";
   // este aparelho: um id próprio (para poder ser desconectado da conta) e um nome legível
   let DID = store.get("holo.did", "");
   if (!/^[0-9a-f]{16,32}$/.test(DID)) { DID = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join(""); store.set("holo.did", DID); }
-  const DEV = MODULE ? "Arasaka Central" : (() => {
+  const DEV = MODULE ? "Central" : (() => {
     const u = navigator.userAgent;
     const b = /Edg\//.test(u) ? "Edge" : /OPR\//.test(u) ? "Opera" : /Firefox\//.test(u) ? "Firefox" : /Chrome\//.test(u) ? "Chrome" : /Safari\//.test(u) ? "Safari" : "navegador";
     const o = /Android/.test(u) ? "Android" : /iPhone|iPad/.test(u) ? "iPhone/iPad" : /Windows/.test(u) ? "Windows" : /Mac OS/.test(u) ? "Mac" : /Linux/.test(u) ? "Linux" : "";
@@ -107,12 +109,12 @@
   function notify(title, body) {
     if (!document.hidden || S.pres === "dnd") return;
     beep();
-    if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification(title, { body, icon: "assets/arasaka-holo.svg", silent: true }); } catch {} }
+    if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification(title, { body, icon: "assets/fogueira.svg", silent: true }); } catch {} }
   }
   function setTitle() {
     let n = 0; for (const ch of S.chans.values()) n += ch.unread;
     S.unreadTotal = n;
-    document.title = (n ? `(${n}) ` : "") + "ARASAKA HOLO";
+    document.title = (n ? `(${n}) ` : "") + "Fogueira";
   }
 
   // ------------------------------------------------------------------ canais (salas e privadas)
@@ -314,7 +316,7 @@
   function presMenu() {
     modal(`<h2>Seu status</h2><div class="pres-opts">${Object.entries(PRES_NAMES).map(([k, t]) => `<button class="item ${S.pres === k ? "active" : ""}" data-pr="${k}"><i class="pdot pr-${k}"></i><span class="grow">${t}</span>${k === "dnd" ? '<small class="mute">sem som e sem notificação</small>' : ""}</button>`).join("")}</div>
       <label class="field">Recado (aparece para quem vê você)<input id="prTxt" maxlength="60" placeholder="ex.: jogando, volto às 20h" value="${esc(S.myStatus || "")}"></label>
-      <div class="row end"><button class="btn" data-close>Fechar</button><button class="btn primary" id="prSave">SALVAR RECADO</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn" data-close>Fechar</button><button class="btn primary" id="prSave">Salvar recado</button></div>`, (box, close) => {
       box.querySelectorAll("[data-pr]").forEach((b) => b.onclick = () => { setPres(b.dataset.pr, true); close(); toast("Status: " + PRES_NAMES[b.dataset.pr], "ok"); });
       $("#prSave", box).onclick = async () => {
         const v = $("#prTxt", box).value.trim();
@@ -337,13 +339,13 @@
     S.fileMeta.set(f.id, f);
     if (/^audio\//.test(f.ty)) {
       const u = S.fileUrls.get(f.id);
-      return `<div class="faudio" data-faud="${esc(f.id)}">${u ? `<audio controls preload="metadata" src="${esc(u)}"></audio>` : `<button type="button" class="btn sm" data-play="${esc(f.id)}">▶ OUVIR${f.du ? ` · ${Math.floor(f.du / 60)}:${String(f.du % 60).padStart(2, "0")}` : ""}</button>`}</div>`;
+      return `<div class="faudio" data-faud="${esc(f.id)}">${u ? `<audio controls preload="metadata" src="${esc(u)}"></audio>` : `<button type="button" class="btn sm" data-play="${esc(f.id)}">▶ Ouvir${f.du ? ` · ${Math.floor(f.du / 60)}:${String(f.du % 60).padStart(2, "0")}` : ""}</button>`}</div>`;
     }
     if (IMG_RE.test(f.ty)) {
       const u = S.fileUrls.get(f.id);
       return `<div class="fimg" data-fid="${esc(f.id)}" style="${f.w && f.h ? `aspect-ratio:${f.w | 0}/${f.h | 0};` : ""}">${u ? `<img src="${esc(u)}" alt="${esc(f.nm)}">` : '<span class="mute small">carregando imagem…</span>'}</div>`;
     }
-    return `<div class="fcard"><span class="ficon">📄</span><div class="grow"><b>${esc(f.nm)}</b><small class="mute">${fmtSize(f.sz)}</small></div><button class="btn sm" type="button" data-fdl="${esc(f.id)}">BAIXAR</button></div>`;
+    return `<div class="fcard"><span class="ficon">📄</span><div class="grow"><b>${esc(f.nm)}</b><small class="mute">${fmtSize(f.sz)}</small></div><button class="btn sm" type="button" data-fdl="${esc(f.id)}">Baixar</button></div>`;
   }
   const fileLoads = new Map();
   function fetchFile(f) {
@@ -379,7 +381,7 @@
   }
   function viewImage(f) {
     const u = S.fileUrls.get(f.id); if (!u) return;
-    modal(`<div class="imgview"><img src="${esc(u)}" alt="${esc(f.nm)}"></div><div class="row end"><span class="grow mute small">${esc(f.nm)} · ${fmtSize(f.sz)}</span><button class="btn" id="ivDl">BAIXAR</button><button class="btn" data-close>Fechar</button></div>`, (box) => { $("#ivDl", box).onclick = () => saveFile(f); }, { wide: true });
+    modal(`<div class="imgview"><img src="${esc(u)}" alt="${esc(f.nm)}"></div><div class="row end"><span class="grow mute small">${esc(f.nm)} · ${fmtSize(f.sz)}</span><button class="btn" id="ivDl">Baixar</button><button class="btn" data-close>Fechar</button></div>`, (box) => { $("#ivDl", box).onclick = () => saveFile(f); }, { wide: true });
   }
   const loadImg = (blob) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("imagem inválida")); i.src = URL.createObjectURL(blob); });
   async function shrinkForUpload(img) {
@@ -450,15 +452,15 @@
     if (left <= 0) return mustUpdate();
     S.updDeadline = Date.now() + left * 1000; S.updMin = r.min_client;
     renderUpdWarn();
-    if (!S.updNotified) { S.updNotified = true; beep("ring"); if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification("ARASAKA HOLO", { body: `Saiu o Holo ${r.min_client}: atualize nos próximos minutos.`, icon: "assets/arasaka-holo.svg" }); } catch {} } }
+    if (!S.updNotified) { S.updNotified = true; beep("ring"); if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification("Fogueira", { body: `Saiu o Holo ${r.min_client}: atualize nos próximos minutos.`, icon: "assets/fogueira.svg" }); } catch {} } }
     clearTimeout(S.updTimer); S.updTimer = setTimeout(checkUpdate, (left + 3) * 1000);
   }
   function renderUpdWarn() {
     const el = $("#updWarn"); if (!S.updDeadline) return;
     const min = Math.max(1, Math.ceil((S.updDeadline - Date.now()) / 60000));
-    el.innerHTML = `<span class="grow">⬆ Saiu o Holo <b>${esc(S.updMin)}</b>. Atualize: esta versão para de funcionar em <b>${min} min</b>.</span><button class="btn sm primary" id="updGo">${MODULE ? "COMO ATUALIZAR" : "ATUALIZAR AGORA"}</button>`;
+    el.innerHTML = `<span class="grow">⬆ Saiu a Fogueira <b>${esc(S.updMin)}</b>. Atualize: esta versão para de funcionar em <b>${min} min</b>.</span><button class="btn sm primary" id="updGo">${MODULE ? "Como atualizar" : "Atualizar agora"}</button>`;
     el.hidden = false; document.body.classList.add("upd");
-    $("#updGo").onclick = () => MODULE ? modal(`<h2>Atualizar o Holo</h2><p>Na <b>Arasaka Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> no Arasaka Holo. Depois, abra o Holo de novo.</p><div class="row end"><button class="btn" data-close>Ok</button></div>`) : location.reload();
+    $("#updGo").onclick = () => MODULE ? modal(`<h2>Atualizar a Fogueira</h2><p>Na <b>Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> na Fogueira. Depois, abra a Fogueira de novo.</p><div class="row end"><button class="btn" data-close>Ok</button></div>`) : location.reload();
   }
 
   // ------------------------------------------------------------------ 2.7
@@ -492,7 +494,7 @@
     modal(`<h2>📌 Fixadas em #${esc(chName(ch, curChan(ch)))}</h2><div class="pins">${list.map((pn) => {
       const b = C.openRoom(ch.key, pn.b, pn.chan || "main"), pp = b && b.x && b.x.pin || {};
       return `<div class="pin"><div class="row"><b>${esc(pp.n || "?")}</b><span class="mute small">${pp.at ? esc(new Date(pp.at).toLocaleString("pt-BR")) : ""} · fixada por ${esc(pn.by)}</span><span class="grow"></span>
-        <button class="btn sm" data-go="${esc(pn.id)}">IR</button>${can(ch, "announce") ? `<button class="btn sm ghost" data-unpin="${esc(pn.id)}">DESAFIXAR</button>` : ""}</div>
+        <button class="btn sm" data-go="${esc(pn.id)}">Ir</button>${can(ch, "announce") ? `<button class="btn sm ghost" data-unpin="${esc(pn.id)}">Desafixar</button>` : ""}</div>
         <div class="text">${b ? textHtml(b.t, ch) + (pp.f ? ` <span class="mute">📎 ${esc(pp.f.nm || "")}</span>` : "") : '<span class="mute">não deu para abrir</span>'}</div></div>`; }).join("") || '<p class="mute">Nada fixado neste canal ainda. Passe o mouse numa mensagem e clique em 📌.</p>'}</div>
       <div class="row end"><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
       box.querySelectorAll("[data-go]").forEach((x) => x.onclick = () => { close(); scrollToMsg(x.dataset.go); });
@@ -509,7 +511,7 @@
   function openThread(ch, m) {
     S.thread = { ch, id: m.id };
     modal(`<h2>🧵 Tópico</h2><div class="thr-log" id="thrLog"></div>
-      <form class="thr-form" id="thrForm"><textarea id="thrIn" rows="2" maxlength="4000" placeholder="Responder no tópico"></textarea><button class="btn primary" type="submit">ENVIAR</button></form>`, (box) => {
+      <form class="thr-form" id="thrForm"><textarea id="thrIn" rows="2" maxlength="4000" placeholder="Responder no tópico"></textarea><button class="btn primary" type="submit">Enviar</button></form>`, (box) => {
       const inp = $("#thrIn", box);
       $("#thrForm", box).onsubmit = (e) => { e.preventDefault(); const t = inp.value; if (!t.trim()) return; inp.value = ""; sendThread(ch, m, t); };
       inp.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#thrForm", box).requestSubmit(); } };
@@ -550,8 +552,8 @@
     if (!mayPost(ch, "polls")) return toast("Nesta sala, só cargos com permissão criam enquetes", "err");
     modal(`<h2>📊 Nova enquete</h2><label class="field">Pergunta<input id="pq" maxlength="200" placeholder="Que horas a gente joga?"></label>
       <div id="pos">${[0, 1, 2].map((i) => `<label class="field">Opção ${i + 1}<input class="po" maxlength="80"></label>`).join("")}</div>
-      <div class="row"><button class="btn sm" id="padd">+ OPÇÃO</button><label class="check"><input type="checkbox" id="pm"> Pode escolher mais de uma</label></div>
-      <div class="row end"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="pgo">CRIAR</button></div>`, (box, close) => {
+      <div class="row"><button class="btn sm" id="padd">+ Opção</button><label class="check"><input type="checkbox" id="pm"> Pode escolher mais de uma</label></div>
+      <div class="row end"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="pgo">Criar</button></div>`, (box, close) => {
       $("#padd", box).onclick = () => { const n = box.querySelectorAll(".po").length; if (n >= 10) return; $("#pos", box).insertAdjacentHTML("beforeend", `<label class="field">Opção ${n + 1}<input class="po" maxlength="80"></label>`); };
       $("#pgo", box).onclick = () => {
         const q = $("#pq", box).value.trim(), o = [...box.querySelectorAll(".po")].map((x) => x.value.trim()).filter(Boolean);
@@ -598,7 +600,7 @@
     mic.classList.toggle("rec", !!rec);
     mic.title = rec ? "Enviar o áudio" : "Gravar mensagem de voz (até 2 min)";
     b.hidden = !rec;
-    if (rec) { b.innerHTML = `<span class="live">●</span><span class="grow">Gravando… <b id="recT">0:00</b> <span class="mute">(até 2 min)</span></span><button class="btn sm" type="button" id="recX">CANCELAR</button><button class="btn sm primary" type="button" id="recGo">ENVIAR</button>`; $("#recX").onclick = () => recStop(false); $("#recGo").onclick = () => recStop(true); }
+    if (rec) { b.innerHTML = `<span class="live">●</span><span class="grow">Gravando… <b id="recT">0:00</b> <span class="mute">(até 2 min)</span></span><button class="btn sm" type="button" id="recX">Cancelar</button><button class="btn sm primary" type="button" id="recGo">Enviar</button>`; $("#recX").onclick = () => recStop(false); $("#recGo").onclick = () => recStop(true); }
   }
   // emojis próprios da sala: nome e imagem cifrados com a chave da sala
   const EMO_RE = /:([a-z0-9_]{2,24}):/g;
@@ -693,7 +695,7 @@
   // moderação com tempo
   function muteDialog(room, nick) {
     modal(`<h2>Silenciar ${esc(nick)}</h2><p class="mute">A pessoa continua lendo a sala, mas não consegue escrever.</p>
-      <div class="row">${[[10, "10 min"], [60, "1 hora"], [1440, "1 dia"], [10080, "7 dias"]].map(([m, t]) => `<button class="btn" data-m="${m}">${t}</button>`).join("")}<button class="btn ghost" data-m="0">TIRAR O SILÊNCIO</button></div>
+      <div class="row">${[[10, "10 min"], [60, "1 hora"], [1440, "1 dia"], [10080, "7 dias"]].map(([m, t]) => `<button class="btn" data-m="${m}">${t}</button>`).join("")}<button class="btn ghost" data-m="0">Tirar o silêncio</button></div>
       <div class="row end"><button class="btn" data-close>Cancelar</button></div>`, (box, close) => {
       box.querySelectorAll("[data-m]").forEach((b) => b.onclick = async () => { const rr = await ask({ op: "room_mute", room: room.rid, nick, mins: +b.dataset.m }, "room_done"); close(); if (rr.op === "error") toast(rr.msg, "err"); else toast(+b.dataset.m ? `${nick} silenciado` : `${nick} pode escrever de novo`, "ok"); });
     });
@@ -734,9 +736,9 @@
     let qr = ""; try { const q = window.qrcode(0, "M"); q.addData(link); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch {}
     modal(`<h2>Verificar ${esc(ch.name)}</h2>
       <p class="mute">Confira pessoalmente (ou por vídeo) que ninguém está no meio. Dois jeitos:</p>
-      <div class="verify"><div><h4>1. QR code</h4><div class="qr">${qr}</div><p class="mute small">Peça para ${esc(ch.name)} apontar a câmera do celular para este código (com o Holo aberto e logado no celular de ${esc(ch.name)}). O Holo do outro lado confere sozinho.</p></div>
+      <div class="verify"><div><h4>1. QR code</h4><div class="qr">${qr}</div><p class="mute small">Peça para ${esc(ch.name)} apontar a câmera do celular para este código (com a Fogueira aberta e logado no celular de ${esc(ch.name)}). A Fogueira do outro lado confere sozinho.</p></div>
       <div><h4>2. Números</h4><p class="mute small">A sua impressão digital:</p><p class="fp">${esc(mine)}</p><p class="mute small">A de ${esc(ch.name)} (como chegou aqui):</p><p class="fp">${esc(theirs)}</p><p class="mute small">Leiam um para o outro. Se a de ${esc(ch.name)} bater com o que aparece no aparelho de ${esc(ch.name)}, marque abaixo.</p></div></div>
-      <div class="row end">${isVerified(ch.name) ? '<span class="verified">✔ verificado</span><button class="btn ghost" id="vfOff">DESMARCAR</button>' : '<button class="btn primary" id="vfOn">OS NÚMEROS BATEM: MARCAR COMO VERIFICADO</button>'}<button class="btn" data-close>Fechar</button></div>`, (box, close) => {
+      <div class="row end">${isVerified(ch.name) ? '<span class="verified">✔ verificado</span><button class="btn ghost" id="vfOff">Desmarcar</button>' : '<button class="btn primary" id="vfOn">Os números batem: marcar como verificado</button>'}<button class="btn" data-close>Fechar</button></div>`, (box, close) => {
       const on = $("#vfOn", box); if (on) on.onclick = () => { S.verified[low(ch.name)] = ch.pk; store.set("holo.verified", S.verified); close(); renderTop(); toast(`${ch.name} verificado ✔`, "ok"); };
       const off = $("#vfOff", box); if (off) off.onclick = () => { delete S.verified[low(ch.name)]; store.set("holo.verified", S.verified); close(); renderTop(); };
     }, { wide: true });
@@ -788,7 +790,7 @@
       $("#gPrev", box).disabled = i <= 0; $("#gNext", box).disabled = i >= list.length - 1;
     };
     modal(`<div class="imgview gallery"><button class="gnav" id="gPrev" title="Anterior (←)">‹</button><img id="gImg" alt=""><button class="gnav" id="gNext" title="Próxima (→)">›</button></div>
-      <div class="row end"><span class="grow mute small" id="gInfo"></span><button class="btn" id="gDl">BAIXAR</button><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
+      <div class="row end"><span class="grow mute small" id="gInfo"></span><button class="btn" id="gDl">Baixar</button><button class="btn" data-close>Fechar</button></div>`, (box, close) => {
       $("#gPrev", box).onclick = () => { if (i > 0) { i--; show(box); } };
       $("#gNext", box).onclick = () => { if (i < list.length - 1) { i++; show(box); } };
       $("#gDl", box).onclick = () => saveFile(list[i]);
@@ -809,7 +811,7 @@
     store.set("holo.drafts", S.drafts);
   }
 
-  // eventos da sala: data, hora e quem vai; lembrete 15 min antes (com o Holo aberto)
+  // eventos da sala: data, hora e quem vai; lembrete 15 min antes (com a Fogueira aberta)
   const cleanEvt = (x) => { const e = x && x.evt; if (!e || typeof e !== "object") return null; const at = +e.at; return at > 0 ? { t: String(e.t || "").slice(0, 120), at, d: String(e.d || "").slice(0, 500) } : null; };
   function evtHtml(m) {
     const r0 = m.rsvp || {}, yes = Object.keys(r0).filter((k) => r0[k] === "sim"), maybe = Object.keys(r0).filter((k) => r0[k] === "talvez");
@@ -834,7 +836,7 @@
     modal(`<h2>📅 Novo evento</h2><label class="field">O quê<input id="et" maxlength="120" placeholder="Jogatina de sexta"></label>
       <label class="field">Quando<input id="ea" type="datetime-local" value="${local}"></label>
       <label class="field">Detalhes (opcional)<textarea id="ed" rows="2" maxlength="500"></textarea></label>
-      <div class="row end"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="ego">CRIAR</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn" data-close>Cancelar</button><button class="btn primary" id="ego">Criar</button></div>`, (box, close) => {
       $("#ego", box).onclick = () => {
         const t = $("#et", box).value.trim(), at = new Date($("#ea", box).value).getTime();
         if (!t || !(at > Date.now())) return toast("Dê um nome e uma data no futuro", "err");
@@ -864,7 +866,7 @@
       const b = C.openRoom(ch.key, q.b, "main"), rp = b && b.x && b.x.rep || {};
       return `<div class="pin"><div class="row"><b>${esc(rp.n || "?")}</b><span class="mute small">denunciado por ${esc(q.by)} · ${esc(new Date(q.at * 1000).toLocaleString("pt-BR"))}</span></div>
         <div class="text">${b ? fmt(rp.t || "") : '<span class="mute">não deu para abrir</span>'}</div><p class="small">Motivo: ${b ? esc(b.t || "(sem motivo)") : ""}</p>
-        <div class="row"><button class="btn sm" data-pf="${esc(rp.n || "")}">VER PERFIL / MODERAR</button><button class="btn sm ghost" data-rdel="${esc(q.id)}">RESOLVIDA (APAGAR)</button></div></div>`; }).join("") : '<p class="mute">Nenhuma denúncia.</p>';
+        <div class="row"><button class="btn sm" data-pf="${esc(rp.n || "")}">Ver perfil / moderar</button><button class="btn sm ghost" data-rdel="${esc(q.id)}">Resolvida (apagar)</button></div></div>`; }).join("") : '<p class="mute">Nenhuma denúncia.</p>';
     body.querySelectorAll("[data-rdel]").forEach((x) => x.onclick = async () => { await ask({ op: "room_report_del", room: ch.rid, id: x.dataset.rdel }, "room_reports"); reportsTab(ch, body, err); });
     body.querySelectorAll("[data-pf]").forEach((x) => x.onclick = () => { if (x.dataset.pf) personMenu(x.dataset.pf); });
   }
@@ -904,7 +906,7 @@
   async function bioEnroll() {
     const L = store.get("holo.lock", null); if (!L) throw new Error("Ligue o PIN primeiro");
     const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
-    const cred = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: "ARASAKA HOLO" }, user: { id: rnd(16), name: S.id.nick, displayName: S.id.nick },
+    const cred = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: "Fogueira" }, user: { id: rnd(16), name: S.id.nick, displayName: S.id.nick },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }, extensions: { prf: {} }, timeout: 60000 } });
     if (!cred || !(cred.getClientExtensionResults().prf || {}).enabled) throw new Error("Este aparelho não deixa usar a digital/Windows Hello para guardar a chave (falta a extensão PRF). Use só o PIN.");
     const salt = rnd(32);
@@ -921,11 +923,11 @@
   function lockScreen(L) {
     $("#gate").hidden = true; $("#app").hidden = true;
     const el = document.createElement("div"); el.className = "lockscreen"; el.id = "lock";
-    el.innerHTML = `<form class="lock-box" id="lockForm"><div class="lock-ic">🔒</div><h2>HOLO BLOQUEADO</h2><p class="mute">${esc(L.nick)} · digite o PIN</p>
+    el.innerHTML = `<form class="lock-box" id="lockForm"><div class="lock-ic">🔒</div><h2>Fogueira bloqueada</h2><p class="mute">${esc(L.nick)} · digite o PIN</p>
       <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN">
       <div class="err" id="lockErr" hidden></div>
-      <button class="btn primary" type="submit">DESBLOQUEAR</button>
-      ${L.bio && bioOk() ? '<button class="btn" type="button" id="lockBio">USAR DIGITAL / WINDOWS HELLO</button>' : ""}
+      <button class="btn primary" type="submit">Desbloquear</button>
+      ${L.bio && bioOk() ? '<button class="btn" type="button" id="lockBio">Usar digital / Windows Hello</button>' : ""}
       <button class="link" type="button" id="lockForgot">Esqueci o PIN (entrar com nick e senha)</button></form>`;
     document.body.appendChild(el);
     const go = (seed) => { el.remove(); L.tries = 0; store.set("holo.lock", L); start(C.identityFromSeed(L.nick, seed)); };
@@ -967,7 +969,7 @@
   const cleanLp = (x) => { const l = x && x.lp; if (!l || typeof l !== "object" || !/^https?:\/\//.test(String(l.u))) return null; return { u: String(l.u).slice(0, 500), t: String(l.t || "").slice(0, 140), d: String(l.d || "").slice(0, 240), s: String(l.s || "").slice(0, 60), i: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(l.i || "")) ? String(l.i) : "" }; };
   const lpHtml = (l) => `<a class="lp" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer nofollow">${l.i ? `<img src="${l.i}" alt="">` : ""}<div><small>${esc(l.s || new URL(l.u).host)}</small><b>${esc(l.t)}</b>${l.d ? `<span>${esc(l.d)}</span>` : ""}</div></a>`;
 
-  // notificação no celular/PC mesmo com o Holo fechado (Web Push sem conteúdo: só "chegou mensagem privada")
+  // notificação no celular/PC mesmo com a Fogueira fechada (Web Push sem conteúdo: só "chegou mensagem privada")
   const pushOk = () => !MODULE && "serviceWorker" in navigator && "PushManager" in window && window.isSecureContext && !!S.vapid;
   const ub64u = (t) => { const b = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
   async function pushSet(on) {
@@ -1095,7 +1097,7 @@
       }
       case "friend": {
         const msg = { request: `${ev.nick} quer ser seu amigo`, accepted: `${ev.nick} aceitou a sua amizade`, best: `${ev.nick} colocou você nos melhores amigos ★` }[ev.kind];
-        if (msg) { toast(msg, "ok"); notify("HOLO", msg); }
+        if (msg) { toast(msg, "ok"); notify("Fogueira", msg); }
         refreshFriends();
         return;
       }
@@ -1296,7 +1298,7 @@
     notify("Chamada", `${nick} está ligando`);
     const p = (S.chans.get("d:" + low(nick)) || {}).p;
     modal(`<div class="ring">${avatar(0, "", nick)}<h2>${esc(nick)}</h2><p>está ligando para você</p>
-      <div class="row center"><button class="btn primary" id="acc">ATENDER</button><button class="btn danger" id="dec">RECUSAR</button></div></div>`, (box, close) => {
+      <div class="row center"><button class="btn primary" id="acc">Atender</button><button class="btn danger" id="dec">Recusar</button></div></div>`, (box, close) => {
       $("#acc", box).onclick = async () => { close(); clearInterval(ringTimer); try { await calls.accept(); const ch = dmChannel(nick); select(ch.cid); } catch (e) { toast(micError(e), "err"); calls.decline("não conseguiu abrir o microfone"); } };
       $("#dec", box).onclick = () => { close(); clearInterval(ringTimer); calls.decline(); };
       const watch = setInterval(() => { if (!calls.incoming) { clearInterval(watch); clearInterval(ringTimer); close(); } }, 500);
@@ -1391,13 +1393,13 @@
     const manageAny = ["room", "channels", "roles", "kick", "ban", "history"].some((p) => can(ch, p));
     el.innerHTML = `<div class="cbar-head"><div class="grow"><b>${ch.pw ? "🔒 " : ""}${esc(ch.name)}</b><small>${ch.members.size} na sala · dono: ${esc(s.owner || "?")}</small></div>
         <button class="mini" id="rsBtn" title="${manageAny ? "Configurar a sala" : "Sobre a sala"}">⚙</button></div>
-      <div class="side-title">CANAIS DE TEXTO ${can(ch, "channels") ? '<button class="mini" data-newchan="text" title="Criar canal de texto">+</button>' : ""}</div>
+      <div class="side-title">Canais de texto ${can(ch, "channels") ? '<button class="mini" data-newchan="text" title="Criar canal de texto">+</button>' : ""}</div>
       ${texts.map((c) => `<button class="item chan ${ch.cur === c.id ? "active" : ""}" data-chan="${esc(c.id)}"><span class="ic">${c.ro ? "📢" : "#"}</span><span class="grow">${esc(chName(ch, c))}</span>${c.roles && c.roles.length ? '<span title="Só alguns cargos veem">🔒</span>' : ""}${ch.cunread[c.id] ? `<em>${ch.cunread[c.id]}</em>` : ""}</button>`).join("")}
-      <div class="side-title">CANAIS DE VOZ ${can(ch, "channels") ? '<button class="mini" data-newchan="voice" title="Criar canal de voz">+</button>' : ""}</div>
+      <div class="side-title">Canais de voz ${can(ch, "channels") ? '<button class="mini" data-newchan="voice" title="Criar canal de voz">+</button>' : ""}</div>
       ${voices.map((c) => { const inIt = a && a.kind === "room" && a.target === ch.rid && a.chan === c.id; const people = (ch.voice[c.id] || []);
         return `<button class="item chan voice ${inIt ? "active" : ""}" data-chan="${esc(c.id)}" title="${inIt ? "Você está aqui" : "Entrar na voz"}"><span class="ic">🔊</span><span class="grow">${esc(chName(ch, c))}</span>${people.length ? `<small>${people.length}</small>` : ""}</button>
         ${people.length ? `<div class="vmembers">${people.map((n) => { const p = ch.members.get(n) || {}; const peer = inIt && a.peers.get(n); return `<div class="vm ${peer && peer.level > 0.04 ? "talk" : ""}" data-vn="${esc(n)}">${avatar(p.a, p.c, n)}<span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}</span></div>`; }).join("")}</div>` : ""}`; }).join("") || '<p class="empty-s">Nenhum canal de voz</p>'}
-      ${a && a.kind === "room" && a.target === ch.rid ? `<div class="vnow"><span class="live">●</span><span class="grow">Na voz: <b>${esc(chName(ch, s.channels.find((c) => c.id === a.chan) || { id: a.chan, type: "voice" }))}</b></span><button class="btn sm danger" id="vLeave">SAIR</button></div>` : ""}`;
+      ${a && a.kind === "room" && a.target === ch.rid ? `<div class="vnow"><span class="live">●</span><span class="grow">Na voz: <b>${esc(chName(ch, s.channels.find((c) => c.id === a.chan) || { id: a.chan, type: "voice" }))}</b></span><button class="btn sm danger" id="vLeave">Sair</button></div>` : ""}`;
     el.querySelectorAll("[data-chan]").forEach((b) => b.onclick = () => { selectChan(ch, b.dataset.chan); el.classList.remove("open"); $("#scrim").hidden = true; });
     el.querySelectorAll("[data-newchan]").forEach((b) => b.onclick = (e) => { e.stopPropagation(); chanDialog(ch, null, b.dataset.newchan); });
     $("#rsBtn", el).onclick = () => roomSettings(ch);
@@ -1424,7 +1426,7 @@
         const list = ch.emojis ? [...ch.emojis] : [];
         body.innerHTML = `<p class="mute">Emojis desta sala: escreva <code>:nome:</code> na mensagem ou use o botão 😀. O nome e a imagem vão cifrados com a chave da sala.</p>
           <div class="emo-grid">${list.map(([n, e]) => `<div class="emo-it"><img class="emo big" src="${e.url}" alt=":${esc(n)}:"><code>:${esc(n)}:</code>${can(ch, "room") ? `<button class="mini" data-delemo="${esc(e.id)}" title="Apagar">✕</button>` : ""}</div>`).join("") || '<p class="mute small">Nenhum emoji ainda.</p>'}</div>
-          ${can(ch, "room") ? `<div class="row"><input id="emoName" maxlength="24" placeholder="nome (ex.: kekw)" spellcheck="false" autocapitalize="off"><input type="file" id="emoFile" accept="image/png,image/jpeg,image/webp,image/gif"><button class="btn primary" id="emoAdd">ADICIONAR</button></div><p class="mute small">A imagem é reduzida para 96×96. Até 60 emojis por sala.</p>` : ""}`;
+          ${can(ch, "room") ? `<div class="row"><input id="emoName" maxlength="24" placeholder="nome (ex.: kekw)" spellcheck="false" autocapitalize="off"><input type="file" id="emoFile" accept="image/png,image/jpeg,image/webp,image/gif"><button class="btn primary" id="emoAdd">Adicionar</button></div><p class="mute small">A imagem é reduzida para 96×96. Até 60 emojis por sala.</p>` : ""}`;
         body.querySelectorAll("[data-delemo]").forEach((b) => b.onclick = async () => { if (err(await ask({ op: "room_emoji", room: ch.rid, id: b.dataset.delemo, on: false }, "room_done"))) return; ch.emojiEv = -1; await loadEmojis(ch); roomSettings(ch, "emojis"); });
         const ea = $("#emoAdd", body);
         if (ea) ea.onclick = async () => { const f = $("#emoFile", body).files[0]; if (!f) return toast("Escolha uma imagem", "err"); ea.disabled = true; try { await addEmoji(ch, f, $("#emoName", body).value.trim().toLowerCase()); ch.emojiEv = -1; await loadEmojis(ch); toast("Emoji adicionado", "ok"); roomSettings(ch, "emojis"); } catch (e) { toast(e.message, "err"); ea.disabled = false; } };
@@ -1436,12 +1438,12 @@
           <label class="field">📁 Pasta (só neste aparelho)<input id="foldIn" list="foldList" maxlength="30" placeholder="sem pasta" value="${esc((folderOf(ch.rid) || {}).name || "")}"><datalist id="foldList">${S.settings.folders.map((f) => `<option value="${esc(f.name)}">`).join("")}</datalist></label>
           ${can(ch, "room") ? `<label class="check"><input type="checkbox" id="rsFiles" ${restricted(ch, "files") ? "checked" : ""}> Só cargos com a permissão "Mandar arquivos e áudios" mandam arquivos aqui</label>
           <label class="check"><input type="checkbox" id="rsPolls" ${restricted(ch, "polls") ? "checked" : ""}> Só cargos com a permissão "Criar enquetes" criam enquetes aqui</label>` : ""}
-          <div class="row"><button class="btn sm" id="invLink">COPIAR LINK DE CONVITE</button><span class="mute small">${ch.pw ? "O link leva a senha da sala: mande só para quem pode entrar." : "Quem abrir o link entra direto na sala."}</span></div>
+          <div class="row"><button class="btn sm" id="invLink">Copiar link de convite</button><span class="mute small">${ch.pw ? "O link leva a senha da sala: mande só para quem pode entrar." : "Quem abrir o link entra direto na sala."}</span></div>
           <p class="mute">${ch.pw ? "Sala com senha: só quem souber o nome e a senha encontra." : listed ? "Sala pública: aparece na lista." : "Sala sem senha fora da lista."} Dono: <b>${esc(s.owner)}</b>. Você: <b>${roomPerms(ch).length === RPERMS.length ? "pode tudo aqui" : roomPerms(ch).map((p) => RPERM_NAMES[p]).join(", ") || "membro"}</b>.</p>
           ${can(ch, "room") && !ch.pw ? `<label class="field">Assunto (aparece na lista)<input id="topic" maxlength="140" value="${esc(ch.topic)}"></label>` : ""}
           ${pubOk ? `<label class="check"><input type="checkbox" id="pubChk" ${listed ? "checked" : ""}> Mostrar na lista de salas públicas</label>` : (!ch.pw && can(ch, "room") ? '<p class="mute small">Colocar na lista pública: só quem tem tag com a permissão de salas públicas.</p>' : "")}
-          ${can(ch, "history") ? `<label class="field">Histórico padrão (canais novos e o #geral)<select id="hist">${HIST_OPTS}</select></label><div class="row"><button class="btn danger" id="clearAll">APAGAR O HISTÓRICO DE TODOS OS CANAIS</button></div>` : ""}
-          ${can(ch, "room") || can(ch, "history") ? '<div class="row end"><button class="btn primary" id="save">SALVAR</button></div>' : ""}`;
+          ${can(ch, "history") ? `<label class="field">Histórico padrão (canais novos e o #geral)<select id="hist">${HIST_OPTS}</select></label><div class="row"><button class="btn danger" id="clearAll">Apagar o histórico de todos os canais</button></div>` : ""}
+          ${can(ch, "room") || can(ch, "history") ? '<div class="row end"><button class="btn primary" id="save">Salvar</button></div>' : ""}`;
         const h = $("#hist", body); if (h) h.value = s.history || "off";
         $("#foldIn", body).onchange = (e) => { setFolder(ch.rid, e.target.value.trim()); toast(e.target.value.trim() ? `Sala na pasta ${e.target.value.trim()}` : "Sala fora das pastas", "ok"); };
         const rsSave = async () => { if (err(await ask({ op: "room_restrict", room: ch.rid, files: $("#rsFiles", body).checked, polls: $("#rsPolls", body).checked }, "room_done"))) return; toast("Salvo", "ok"); };
@@ -1463,9 +1465,9 @@
           saveRooms(); S.net.send({ op: "rooms" }); toast("Sala salva", "ok"); close();
         };
       } else if (tab === "canais") {
-        body.innerHTML = `<div class="row"><button class="btn primary" id="newT">+ CANAL DE TEXTO</button><button class="btn" id="newV">+ CANAL DE VOZ</button></div>
+        body.innerHTML = `<div class="row"><button class="btn primary" id="newT">+ Canal de texto</button><button class="btn" id="newV">+ Canal de voz</button></div>
           <table class="adm"><tbody>${s.channels.map((c) => `<tr><td>${c.type === "voice" ? "🔊" : c.ro ? "📢" : "#"} <b>${esc(chName(ch, c))}</b><br><span class="mute small">${c.type === "voice" ? "voz" : esc(HIST[c.history] || "sem histórico") + (c.ro ? " · só leitura" : "")}${c.roles && c.roles.length ? " · só: " + c.roles.map((id) => esc(roleName(ch, s.roles.find((r) => r.id === id) || { n: "" }))).join(", ") : ""}</span></td>
-            <td class="acts"><button class="btn sm" data-ec="${esc(c.id)}">EDITAR</button><button class="btn sm danger" data-dc="${esc(c.id)}">APAGAR</button></td></tr>`).join("")}</tbody></table>`;
+            <td class="acts"><button class="btn sm" data-ec="${esc(c.id)}">Editar</button><button class="btn sm danger" data-dc="${esc(c.id)}">Apagar</button></td></tr>`).join("")}</tbody></table>`;
         $("#newT", body).onclick = () => { close(); chanDialog(ch, null, "text"); };
         $("#newV", body).onclick = () => { close(); chanDialog(ch, null, "voice"); };
         body.querySelectorAll("[data-ec]").forEach((b) => b.onclick = () => { close(); chanDialog(ch, s.channels.find((c) => c.id === b.dataset.ec)); });
@@ -1473,9 +1475,9 @@
       } else if (tab === "cargos") {
         const mine = roomRank(ch);
         body.innerHTML = `<p class="mute small">Cargos mais altos ficam em cima. Você só cria, edita e dá cargos abaixo do seu (posição menor que ${mine > 1000 ? "a do dono" : mine}).</p>
-          <div class="row"><button class="btn primary" id="newR">+ NOVO CARGO</button></div>
+          <div class="row"><button class="btn primary" id="newR">+ Novo cargo</button></div>
           <table class="adm"><tbody>${s.roles.map((r) => `<tr><td><span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span> <span class="mute small">posição ${r.pos}</span><br><span class="mute small">${(r.perms || []).map((p) => RPERM_NAMES[p]).join(", ") || "sem permissões (só identifica)"}</span></td>
-            <td class="acts">${r.pos < mine ? `<button class="btn sm" data-er="${esc(r.id)}">EDITAR</button><button class="btn sm danger" data-dr="${esc(r.id)}">APAGAR</button>` : '<span class="mute small">acima de você</span>'}</td></tr>`).join("") || '<tr><td class="mute">Nenhum cargo ainda.</td></tr>'}</tbody></table>`;
+            <td class="acts">${r.pos < mine ? `<button class="btn sm" data-er="${esc(r.id)}">Editar</button><button class="btn sm danger" data-dr="${esc(r.id)}">Apagar</button>` : '<span class="mute small">acima de você</span>'}</td></tr>`).join("") || '<tr><td class="mute">Nenhum cargo ainda.</td></tr>'}</tbody></table>`;
         $("#newR", body).onclick = () => { close(); roleDialog(ch, null); };
         body.querySelectorAll("[data-er]").forEach((b) => b.onclick = () => { close(); roleDialog(ch, s.roles.find((r) => r.id === b.dataset.er)); });
         body.querySelectorAll("[data-dr]").forEach((b) => b.onclick = async () => { if (!confirm("Apagar este cargo? Quem tem ele perde as permissões.")) return; if (!err(await ask({ op: "room_role_del", room: ch.rid, id: b.dataset.dr }, "room_done"))) { close(); roomSettings(ch, "cargos"); } });
@@ -1483,8 +1485,8 @@
         const nicks = [...new Set([...ch.members.keys(), ...Object.values(s.mroles || {}).map((m) => m.nick)])].sort((a, b) => roomRank(ch, b) - roomRank(ch, a) || a.localeCompare(b));
         body.innerHTML = `<table class="adm"><tbody>${nicks.map((n) => { const roles = memberRoles(ch, n).map((id) => s.roles.find((r) => r.id === id)).filter(Boolean);
           const below = low(n) !== low(S.id.nick) && roomRank(ch, n) < roomRank(ch);
-          return `<tr><td><b style="color:${esc(nickColor(ch, n, ch.members.get(n)))}">${esc(n)}</b>${isOwner(ch, n) ? ' <span class="tag">DONO</span>' : ""}${ch.members.has(n) ? ' <span class="live">●</span>' : ""}<br>${roles.map((r) => `<span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span>`).join(" ") || '<span class="mute small">sem cargo</span>'}</td>
-            <td class="acts">${below && can(ch, "roles") ? `<button class="btn sm" data-mr="${esc(n)}">CARGOS</button>` : ""}${below && can(ch, "kick") && ch.members.has(n) ? `<button class="btn sm" data-kick="${esc(n)}">EXPULSAR</button>` : ""}${below && can(ch, "ban") ? `<button class="btn sm danger" data-ban="${esc(n)}">BANIR</button>` : ""}</td></tr>`; }).join("")}</tbody></table>`;
+          return `<tr><td><b style="color:${esc(nickColor(ch, n, ch.members.get(n)))}">${esc(n)}</b>${isOwner(ch, n) ? ' <span class="tag">Dono</span>' : ""}${ch.members.has(n) ? ' <span class="live">●</span>' : ""}<br>${roles.map((r) => `<span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span>`).join(" ") || '<span class="mute small">sem cargo</span>'}</td>
+            <td class="acts">${below && can(ch, "roles") ? `<button class="btn sm" data-mr="${esc(n)}">Cargos</button>` : ""}${below && can(ch, "kick") && ch.members.has(n) ? `<button class="btn sm" data-kick="${esc(n)}">Expulsar</button>` : ""}${below && can(ch, "ban") ? `<button class="btn sm danger" data-ban="${esc(n)}">Banir</button>` : ""}</td></tr>`; }).join("")}</tbody></table>`;
         body.querySelectorAll("[data-mr]").forEach((b) => b.onclick = () => { close(); memberRolesDialog(ch, b.dataset.mr); });
         body.querySelectorAll("[data-kick]").forEach((b) => b.onclick = async () => { if (!err(await ask({ op: "room_kick", room: ch.rid, nick: b.dataset.kick }, "room_done"))) { close(); roomSettings(ch, "membros"); } });
         body.querySelectorAll("[data-ban]").forEach((b) => b.onclick = async () => { if (!confirm(`Banir ${b.dataset.ban} desta sala?`)) return; if (!err(await ask({ op: "room_kick", room: ch.rid, nick: b.dataset.ban, ban: true }, "room_done"))) { close(); roomSettings(ch, "membros"); } });
@@ -1504,7 +1506,7 @@
         <label class="field">🐢 Modo lento (uma mensagem por pessoa a cada…)<select id="cslow"><option value="0">Desligado</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option><option value="900">15 min</option></select></label>` : ""}
       ${s.roles.length ? `<div class="field">Quem vê este canal<div class="rolechecks">${s.roles.map((r) => `<label class="check"><input type="checkbox" data-role="${esc(r.id)}" ${c && (c.roles || []).includes(r.id) ? "checked" : ""}> <span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span></label>`).join("")}</div><small class="mute">Nenhum marcado: todos da sala veem.</small></div>` : ""}
       <p class="mute small">O nome vai cifrado com a chave da sala: o servidor não lê.</p>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${c ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${c ? "Salvar" : "Criar"}</button></div>`, (box, close) => {
       const h = $("#ch", box); if (h) h.value = c ? (c.history || "off") : (s.history || "off");
       const sl = $("#cslow", box); if (sl) sl.value = String((c && c.slow) || 0);
       $("#go", box).onclick = async () => {
@@ -1525,7 +1527,7 @@
         <label class="field">Posição (1 a ${Math.min(999, mine - 1)})<input id="rp2" type="number" min="1" max="${mine - 1}" value="${r ? r.pos : Math.max(1, Math.min(10, mine - 1))}"></label></div>
       <div class="field">Cor<div class="colors" id="rc2"></div></div>
       <div class="field">Permissões<div class="rolechecks">${RPERMS.map((p) => `<label class="check ${myPerms.includes(p) ? "" : "dim"}"><input type="checkbox" data-p="${p}" ${r && (r.perms || []).includes(p) ? "checked" : ""} ${myPerms.includes(p) ? "" : "disabled"}> ${RPERM_NAMES[p]}</label>`).join("")}</div></div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${r ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${r ? "Salvar" : "Criar"}</button></div>`, (box, close) => {
       let color = r ? r.color : AV.COLORS[4];
       const draw = () => { $("#rc2", box).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === color ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join(""); box.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { color = b.dataset.c; draw(); }); };
       draw();
@@ -1542,7 +1544,7 @@
   function memberRolesDialog(ch, nick) {
     const s = st(ch), mine = roomRank(ch), has = memberRoles(ch, nick);
     modal(`<h2>Cargos de ${esc(nick)}</h2><div class="rolechecks">${s.roles.map((r) => `<label class="check ${r.pos < mine ? "" : "dim"}"><input type="checkbox" data-role="${esc(r.id)}" ${has.includes(r.id) ? "checked" : ""} ${r.pos < mine ? "" : "disabled"}> <span class="rolepill" style="--c:${esc(r.color)}">${esc(roleName(ch, r))}</span> <span class="mute small">${(r.perms || []).map((p) => RPERM_NAMES[p]).join(", ")}</span></label>`).join("") || '<p class="mute">Crie cargos primeiro (aba Cargos).</p>'}</div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">SALVAR</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Salvar</button></div>`, (box, close) => {
       $("#go", box).onclick = async () => {
         const roles = [...box.querySelectorAll("[data-role]")].filter((x) => x.checked).map((x) => x.dataset.role);
         const r = await ask({ op: "room_member_roles", room: ch.rid, nick, roles }, "room_done");
@@ -1557,10 +1559,10 @@
     const r = await ask({ op: "tags" }, "tags");
     S.tagDefs = r.tags || S.tagDefs;
     const mine = myRank();
-    body.innerHTML = `<p class="mute small">Tags dão poderes no HOLO inteiro e aparecem ao lado do nick. Posição maior manda mais: você só cria, edita e dá tags abaixo da sua (${mine}).</p>
-      <div class="row"><button class="btn primary" id="newTag">+ NOVA TAG</button></div>
+    body.innerHTML = `<p class="mute small">Tags dão poderes na Fogueira inteira e aparecem ao lado do nick. Posição maior manda mais: você só cria, edita e dá tags abaixo da sua (${mine}).</p>
+      <div class="row"><button class="btn primary" id="newTag">+ Nova tag</button></div>
       <table class="adm"><tbody>${S.tagDefs.map((t) => `<tr><td><span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span> <span class="mute small">posição ${t.pos}</span><br><span class="mute small">${(t.perms || []).map((p) => GPERM_NAMES[p]).join(", ") || "sem permissões (só identifica)"}</span></td>
-        <td class="acts">${t.fixed ? '<span class="mute small">holo-config.php</span>' : t.pos < mine ? `<button class="btn sm" data-et="${esc(t.id)}">EDITAR</button><button class="btn sm danger" data-dt="${esc(t.id)}">APAGAR</button>` : '<span class="mute small">acima de você</span>'}</td></tr>`).join("")}</tbody></table>`;
+        <td class="acts">${t.fixed ? '<span class="mute small">holo-config.php</span>' : t.pos < mine ? `<button class="btn sm" data-et="${esc(t.id)}">Editar</button><button class="btn sm danger" data-dt="${esc(t.id)}">Apagar</button>` : '<span class="mute small">acima de você</span>'}</td></tr>`).join("")}</tbody></table>`;
     $("#newTag", body).onclick = () => tagDialog(null, () => renderAdmin(v));
     body.querySelectorAll("[data-et]").forEach((b) => b.onclick = () => tagDialog(S.tagDefs.find((t) => t.id === b.dataset.et), () => renderAdmin(v)));
     body.querySelectorAll("[data-dt]").forEach((b) => b.onclick = async () => { if (!confirm("Apagar esta tag? Quem tem ela perde as permissões.")) return; const x = await ask({ op: "adm_tag_del", id: b.dataset.dt }, "tags_done"); if (x.op === "error") return toast(x.msg, "err"); S.tagDefs = x.tags; renderAdmin(v); });
@@ -1572,7 +1574,7 @@
       <div class="field">Cor<div class="colors" id="tc"></div></div>
       <label class="check"><input type="checkbox" id="tauto" ${t && t.auto ? "checked" : ""}> Dar automaticamente para quem criar conta</label>
       <div class="field">Permissões<div class="rolechecks">${Object.keys(GPERM_NAMES).map((p) => `<label class="check ${myPerms.includes(p) ? "" : "dim"}"><input type="checkbox" data-p="${p}" ${t && (t.perms || []).includes(p) ? "checked" : ""} ${myPerms.includes(p) ? "" : "disabled"}> ${GPERM_NAMES[p]}</label>`).join("")}</div></div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${t ? "SALVAR" : "CRIAR"}</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${t ? "Salvar" : "Criar"}</button></div>`, (box, close) => {
       let color = t ? t.color : AV.COLORS[6];
       const draw = () => { $("#tc", box).innerHTML = AV.COLORS.map((c) => `<button type="button" class="cob ${c === color ? "on" : ""}" data-c="${c}" style="--c:${c}"></button>`).join(""); box.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { color = b.dataset.c; draw(); }); };
       draw();
@@ -1587,7 +1589,7 @@
   function userTagsDialog(u, done) {
     const mine = myRank();
     modal(`<h2>Tags de ${esc(u.nick)}</h2><div class="rolechecks">${(S.tagDefs || []).filter((t) => !t.fixed).map((t) => `<label class="check ${t.pos < mine ? "" : "dim"}"><input type="checkbox" data-t="${esc(t.id)}" ${(u.tags || []).includes(t.id) ? "checked" : ""} ${t.pos < mine ? "" : "disabled"}> <span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span> <span class="mute small">${(t.perms || []).map((p) => GPERM_NAMES[p]).join(", ")}</span></label>`).join("")}</div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">SALVAR</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Salvar</button></div>`, (box, close) => {
       $("#go", box).onclick = async () => {
         const tags = [...box.querySelectorAll("[data-t]")].filter((x) => x.checked).map((x) => x.dataset.t);
         const r = await ask({ op: "adm_user_tags", nick: u.nick, tags }, "adm_done");
@@ -1607,7 +1609,7 @@
         <p class="mute small">Arraste a imagem para posicionar. Use o controle ou a rodinha do mouse para aproximar.</p>
         <div class="crop-wrap"><div class="crop-stage ${kind}" id="cs" style="width:${W}px;height:${H}px"><img src="${esc(url)}" alt="" draggable="false"><div class="crop-mask"></div></div></div>
         <label class="field">Zoom<input type="range" id="cz" min="1" max="4" step="0.01" value="1"></label>
-        <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="cok">USAR ${kind === "photo" ? "FOTO" : "BANNER"}</button></div>`, (box, close) => {
+        <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="cok">Usar ${kind === "photo" ? "foto" : "banner"}</button></div>`, (box, close) => {
         const cs = $("#cs", box), im = $("img", cs), zr = $("#cz", box);
         const nw = img.naturalWidth, nh = img.naturalHeight, base = Math.max(W / nw, H / nh);
         let z = 1, x = 0, y = 0;
@@ -1648,16 +1650,16 @@
   }
   const relOf = (nick) => { const f = S.friends || {}; const hit = (l) => (l || []).find((x) => low(x.nick) === low(nick)); const fr = hit(f.friends); return fr ? (fr.best ? "best" : "friend") : hit(f.incoming) ? "incoming" : hit(f.outgoing) ? "outgoing" : "none"; };
   function friendBtns(rel) {
-    if (rel === "none") return '<button class="btn" data-fr="request">+ ADICIONAR AMIGO</button>';
-    if (rel === "outgoing") return '<button class="btn ghost" data-fr="decline" title="Cancelar o pedido">PEDIDO ENVIADO ✕</button>';
-    if (rel === "incoming") return '<button class="btn primary" data-fr="accept">ACEITAR AMIZADE</button><button class="btn ghost" data-fr="decline">RECUSAR</button>';
-    if (rel === "friend") return '<button class="btn" data-fr="best" title="Até 4 melhores amigos aparecem em destaque no seu perfil">☆ MELHOR AMIGO</button><button class="btn ghost" data-fr="remove">DESFAZER AMIZADE</button>';
-    if (rel === "best") return '<button class="btn best-on" data-fr="unbest" title="Tirar dos melhores amigos">★ MELHOR AMIGO</button><button class="btn ghost" data-fr="remove">DESFAZER AMIZADE</button>';
+    if (rel === "none") return '<button class="btn" data-fr="request">+ Adicionar amigo</button>';
+    if (rel === "outgoing") return '<button class="btn ghost" data-fr="decline" title="Cancelar o pedido">Pedido enviado ✕</button>';
+    if (rel === "incoming") return '<button class="btn primary" data-fr="accept">Aceitar amizade</button><button class="btn ghost" data-fr="decline">Recusar</button>';
+    if (rel === "friend") return '<button class="btn" data-fr="best" title="Até 4 melhores amigos aparecem em destaque no seu perfil">☆ Melhor amigo</button><button class="btn ghost" data-fr="remove">Desfazer amizade</button>';
+    if (rel === "best") return '<button class="btn best-on" data-fr="unbest" title="Tirar dos melhores amigos">★ Melhor amigo</button><button class="btn ghost" data-fr="remove">Desfazer amizade</button>';
     return "";
   }
   function bestHtml(list) {
     if (!list || !list.length) return "";
-    return `<div class="prof-sec prof-best"><h4>★ MELHORES AMIGOS</h4><div class="best-grid">${list.map((b) => `<button class="best-card" data-pf="${esc(b.nick)}" title="Ver o perfil de ${esc(b.nick)}">${avatar(b.a, b.c, b.nick)}<span style="color:${esc(AV.colorOf(b.nick, b.c))}">${esc(b.nick)}</span>${b.online ? '<i class="on-dot"></i>' : ""}</button>`).join("")}</div></div>`;
+    return `<div class="prof-sec prof-best"><h4>★ Melhores amigos</h4><div class="best-grid">${list.map((b) => `<button class="best-card" data-pf="${esc(b.nick)}" title="Ver o perfil de ${esc(b.nick)}">${avatar(b.a, b.c, b.nick)}<span style="color:${esc(AV.colorOf(b.nick, b.c))}">${esc(b.nick)}</span>${b.online ? '<i class="on-dot"></i>' : ""}</button>`).join("")}</div></div>`;
   }
   function renderFriends(v) {
     const f = S.friends;
@@ -1666,18 +1668,18 @@
     const tab = S.frTab || (f.incoming.length ? "pedidos" : "online");
     const online = f.friends.filter((x) => x.online), best = f.friends.filter((x) => x.best).length;
     const row = (x, acts) => `<div class="fr-row">${avatar(x.a, x.c, x.nick)}<div class="grow"><button class="link inline fr-name" data-pf="${esc(x.nick)}" style="color:${esc(AV.colorOf(x.nick, x.c))}">${esc(x.nick)}</button>${tagPill(x.t)}${x.best ? ' <span class="best-star" title="Melhor amigo">★</span>' : ""}<small>${x.online ? `<i class="pdot pr-${esc(x.pr || "on")}"></i> ${esc(PRES_NAMES[x.pr || "on"] || "online")}` : "offline"}${x.sx ? ` · <span class="sx">${esc(x.sx)}</span>` : ""}</small></div><div class="fr-acts">${acts}</div></div>`;
-    const friendActs = (x) => `<button class="btn sm" data-dm="${esc(x.nick)}">MENSAGEM</button><button class="btn sm ${x.best ? "best-on" : ""}" data-fa="${x.best ? "unbest" : "best"}" data-n="${esc(x.nick)}" title="${x.best ? "Tirar dos melhores amigos" : "Marcar como melhor amigo (até 4)"}">${x.best ? "★" : "☆"}</button><button class="btn sm ghost" data-fa="remove" data-n="${esc(x.nick)}" title="Desfazer amizade">✕</button>`;
+    const friendActs = (x) => `<button class="btn sm" data-dm="${esc(x.nick)}">Mensagem</button><button class="btn sm ${x.best ? "best-on" : ""}" data-fa="${x.best ? "unbest" : "best"}" data-n="${esc(x.nick)}" title="${x.best ? "Tirar dos melhores amigos" : "Marcar como melhor amigo (até 4)"}">${x.best ? "★" : "☆"}</button><button class="btn sm ghost" data-fa="remove" data-n="${esc(x.nick)}" title="Desfazer amizade">✕</button>`;
     let body = "";
     if (tab === "online" || tab === "todos") {
       const list = tab === "online" ? online : f.friends;
       body = list.length ? list.sort((a, b) => (b.best - a.best) || (b.online - a.online) || a.nick.localeCompare(b.nick)).map((x) => row(x, friendActs(x))).join("")
         : `<p class="empty-s">${tab === "online" ? "Nenhum amigo online agora." : "Você ainda não tem amigos aqui. Clique no nome de alguém e em ADICIONAR AMIGO, ou use a aba Adicionar."}</p>`;
     } else if (tab === "pedidos") {
-      body = `<div class="side-title" style="padding-left:0">RECEBIDOS (${f.incoming.length})</div>${f.incoming.map((x) => row(x, `<button class="btn sm primary" data-fa="accept" data-n="${esc(x.nick)}">ACEITAR</button><button class="btn sm ghost" data-fa="decline" data-n="${esc(x.nick)}">RECUSAR</button>`)).join("") || '<p class="empty-s">Nenhum pedido recebido.</p>'}
-        <div class="side-title" style="padding-left:0">ENVIADOS (${f.outgoing.length})</div>${f.outgoing.map((x) => row(x, `<button class="btn sm ghost" data-fa="decline" data-n="${esc(x.nick)}">CANCELAR</button>`)).join("") || '<p class="empty-s">Nenhum pedido enviado.</p>'}`;
+      body = `<div class="side-title" style="padding-left:0">Recebidos (${f.incoming.length})</div>${f.incoming.map((x) => row(x, `<button class="btn sm primary" data-fa="accept" data-n="${esc(x.nick)}">Aceitar</button><button class="btn sm ghost" data-fa="decline" data-n="${esc(x.nick)}">Recusar</button>`)).join("") || '<p class="empty-s">Nenhum pedido recebido.</p>'}
+        <div class="side-title" style="padding-left:0">Enviados (${f.outgoing.length})</div>${f.outgoing.map((x) => row(x, `<button class="btn sm ghost" data-fa="decline" data-n="${esc(x.nick)}">Cancelar</button>`)).join("") || '<p class="empty-s">Nenhum pedido enviado.</p>'}`;
     } else {
       body = `<section class="set-card"><h3>Adicionar amigo</h3><p class="mute">Digite o nick exato da pessoa. Ela recebe o pedido na hora e decide se aceita.</p>
-        <div class="row"><input id="frNick" maxlength="24" placeholder="nick" spellcheck="false" autocapitalize="off"><button class="btn primary" id="frGo">ENVIAR PEDIDO</button></div></section>`;
+        <div class="row"><input id="frNick" maxlength="24" placeholder="nick" spellcheck="false" autocapitalize="off"><button class="btn primary" id="frGo">Enviar pedido</button></div></section>`;
     }
     v.innerHTML = `<div class="lobby"><div class="tabs-row">${[["online", `Online (${online.length})`], ["todos", `Todos (${f.friends.length})`], ["pedidos", `Pedidos${f.incoming.length ? ` (${f.incoming.length})` : ""}`], ["adicionar", "Adicionar"]].map(([k, t]) => `<button class="btn sm ${k === tab ? "primary" : ""}" data-ft="${k}">${t}</button>`).join("")}<span class="grow"></span><span class="mute small">★ melhores amigos: ${best}/${f.max_best || 4}</span></div><div class="fr-list">${body}</div></div>`;
     v.querySelectorAll("[data-ft]").forEach((b) => b.onclick = () => { S.frTab = b.dataset.ft; renderView(); });
@@ -1803,7 +1805,7 @@
       const fp = ch.pk ? C.fingerprint(C.ub64(ch.pk)) : "";
       const fsOn = S.pre[low(ch.name)] && S.pre[low(ch.name)].pk === ch.pk;
       $("#top").innerHTML = `${burger}<div class="grow"><h2>${esc(ch.name)}${isVerified(ch.name) ? ' <span class="verified" title="Chave conferida pessoalmente">✔</span>' : ""}</h2><small title="Confira com a pessoa por outro meio">${fsOn ? '<span title="Sigilo futuro: estas privadas usam uma chave que troca toda semana">🔒 sigilo futuro</span> · ' : ""}chave ${esc(fp)} · <button class="link inline" id="vfBtn">${isVerified(ch.name) ? "verificado" : "verificar"}</button></small></div>
-        ${calls.supported() ? `<button class="btn ${mine ? "danger" : ""}" id="callBtn">${mine ? (c.ringing ? "CANCELAR" : "DESLIGAR") : "LIGAR"}</button>` : ""}
+        ${calls.supported() ? `<button class="btn ${mine ? "danger" : ""}" id="callBtn">${mine ? (c.ringing ? "Cancelar" : "Desligar") : "Ligar"}</button>` : ""}
         <button class="mini" id="searchBtn" title="Buscar nas mensagens (Ctrl+F)">🔍</button><button class="mini" id="dmMenu" title="Opções">⋯</button>`;
     }
     bindTop();
@@ -1836,13 +1838,13 @@
     modal(`<h2>${esc(ch.name)}</h2>
       <p class="mute">${ch.pw ? "Sala com senha: só quem souber o nome e a senha encontra e lê." : listed ? "Sala pública: aparece na lista. Quem souber o nome lê." : "Sala sem senha fora da lista: quem souber o nome entra e lê."}
       Dono: <b>${esc(st.owner || "?")}</b> · ${esc(HIST[st.history] || "sem histórico")}.</p>
-      ${mg ? `<div class="side-title" style="padding-left:0">${low(st.owner) === low(S.id.nick) ? "VOCÊ É O DONO" : "ADMINISTRADOR"}</div>
+      ${mg ? `<div class="side-title" style="padding-left:0">${low(st.owner) === low(S.id.nick) ? "Você é o dono" : "Administrador"}</div>
         <label class="field">Histórico<select id="hist"><option value="off">Sem histórico</option><option value="1d">Guardar 1 dia</option><option value="7d">Guardar 7 dias</option><option value="30d">Guardar 30 dias</option><option value="forever">Guardar sempre (últimas 1000)</option></select></label>
         ${!ch.pw ? `<label class="field">Assunto (aparece na lista)<input id="topic" maxlength="140" value="${esc(ch.topic)}"></label>
         <label class="check"><input type="checkbox" id="pubChk" ${listed ? "checked" : ""}> Mostrar na lista de salas públicas</label>` : ""}
         ${(st.bans || []).length ? `<div class="field">Banidos<div class="bans">${st.bans.map((n) => `<span class="ban">${esc(n)} <button class="link inline" data-unban="${esc(n)}">desbanir</button></span>`).join("")}</div></div>` : ""}
-        <div class="row"><button class="btn danger" id="clear">APAGAR O HISTÓRICO GUARDADO</button></div>` : ""}
-      <div class="row end"><button class="btn danger" id="leave">Sair da sala</button>${mg ? '<button class="btn primary" id="save">SALVAR</button>' : '<button class="btn" data-close>Fechar</button>'}</div>`, (box, close) => {
+        <div class="row"><button class="btn danger" id="clear">Apagar o histórico guardado</button></div>` : ""}
+      <div class="row end"><button class="btn danger" id="leave">Sair da sala</button>${mg ? '<button class="btn primary" id="save">Salvar</button>' : '<button class="btn" data-close>Fechar</button>'}</div>`, (box, close) => {
       $("#leave", box).onclick = () => { close(); leaveRoom(ch); };
       if (!mg) return;
       $("#hist", box).value = st.history || "off";
@@ -1902,7 +1904,7 @@
     const room = S.chans.get(S.cur);
     const color = room && room.kind === "room" ? nickColor(room, m.n, m.p) : AV.colorOf(m.n, m.p && m.p.c);
     const left = m.exp ? Math.max(0, Math.ceil((m.exp - Date.now()) / 1000)) : 0;
-    const warn = m.trust === "bad" ? '<span class="warn" title="Essa mensagem foi assinada com uma chave diferente da registrada para esse nick">⚠ NICK FALSO</span>' : m.trust === "pending" ? '<span class="pend" title="Conferindo a chave">…</span>' : "";
+    const warn = m.trust === "bad" ? '<span class="warn" title="Essa mensagem foi assinada com uma chave diferente da registrada para esse nick">⚠ Nick falso</span>' : m.trust === "pending" ? '<span class="pend" title="Conferindo a chave">…</span>' : "";
     return `<div class="msg ${m.mine ? "mine" : ""} ${m.trust === "bad" ? "fake" : ""} ${mentionsMe(m) ? "mention" : ""}" data-id="${esc(m.id)}">
       ${avatar(m.p && m.p.a, color, m.n)}
       <div class="body"><div class="who"><b style="color:${esc(color)}" data-nick="${esc(m.n)}">${esc(m.n)}</b>${tagPill(tagsOf(m.n))}${warn}<time title="${esc(new Date(m.at).toLocaleString("pt-BR"))}">${m.hist || m.stored ? fmtDay(m.at) + " " : ""}${fmtTime(m.at)}</time>
@@ -1997,7 +1999,7 @@
   function renderLobby(v) {
     const list = S.rooms;
     v.innerHTML = `<div class="lobby">
-      <div class="lobby-actions"><button class="btn primary" id="lbNew">+ CRIAR SALA</button><button class="btn" id="lbPriv">ENTRAR EM SALA COM SENHA</button><button class="btn ghost" id="lbRefresh">Atualizar</button></div>
+      <div class="lobby-actions"><button class="btn primary" id="lbNew">+ Criar sala</button><button class="btn" id="lbPriv">Entrar em sala com senha</button><button class="btn ghost" id="lbRefresh">Atualizar</button></div>
       ${list.length ? `<div class="rooms">${list.map((r) => `<div class="room-card ${S.chans.has("r:" + C.roomId(C.roomKey(r.name, ""))) ? "in" : ""}" data-room="${esc(r.name)}">
         <div class="rc-head"><b># ${esc(r.name)}</b><span class="count">${r.count} ${r.count === 1 ? "pessoa" : "pessoas"}</span></div>
         <p>${esc(r.topic || "sem assunto")}</p><small>criada por ${esc(r.by || "?")}${r.last ? " · ativa " + fmtDay(r.last * 1000) : ""}</small></div>`).join("")}</div>`
@@ -2021,7 +2023,7 @@
       if (!groups.has(r.id)) groups.set(r.id, { r, list: [] });
       groups.get(r.id).list.push([n, p]);
     }
-    el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "NA SALA" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}"><span class="pwrap">${avatar(p.a, p.c, n)}<i class="pdot pr-${esc(p.pr || "on")}" title="${esc(PRES_NAMES[p.pr || "on"] || "")}"></i></span><span class="grow"><span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${p.sx ? `<small class="sx">${esc(p.sx)}</small>` : ""}</span>${mutedUntil(ch, n) ? `<span title="Silenciado até ${esc(fmtTime(mutedUntil(ch, n)))}">🔇</span>` : ""}${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
+    el.innerHTML = [...groups.values()].sort((a, b) => b.r.pos - a.r.pos).map((g) => `<div class="side-title">${g.r.dono ? "DONO" : g.r.id === "__m" ? "Na sala" : esc(roleName(ch, g.r).toUpperCase())} (${g.list.length})</div>${g.list.map(([n, p]) => `<button class="item member" data-nick="${esc(n)}"><span class="pwrap">${avatar(p.a, p.c, n)}<i class="pdot pr-${esc(p.pr || "on")}" title="${esc(PRES_NAMES[p.pr || "on"] || "")}"></i></span><span class="grow"><span style="color:${esc(nickColor(ch, n, p))}">${esc(n)}${low(n) === low(S.id.nick) ? " (você)" : ""}</span>${p.sx ? `<small class="sx">${esc(p.sx)}</small>` : ""}</span>${mutedUntil(ch, n) ? `<span title="Silenciado até ${esc(fmtTime(mutedUntil(ch, n)))}">🔇</span>` : ""}${tagPill(p.t)}${inVoice.has(n) ? '<span title="na voz">🔊</span>' : ""}</button>`).join("")}`).join("");
     el.querySelectorAll("[data-nick]").forEach((b) => b.onclick = () => personMenu(b.dataset.nick));
   }
   const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -2044,14 +2046,14 @@
       if (!inRoom) return "";
       const roles = memberRoles(room, nick).map((id) => (st(room).roles || []).find((r) => r.id === id)).filter(Boolean).sort((x, y) => y.pos - x.pos);
       const tags = isOwner(room, nick) ? '<span class="rolepill" style="--c:#ff2e40">Dono da sala</span>' : "";
-      return `<div class="prof-sec"><h4>NA SALA ${esc(room.name.toUpperCase())}</h4><div>${tags}${roles.map((r) => `<span class="rolepill" style="--c:${esc(r.color || "#888")}">${esc(roleName(room, r))}</span>`).join("") || (tags ? "" : '<span class="mute small">sem cargo</span>')}</div></div>`;
+      return `<div class="prof-sec"><h4>Na sala ${esc(room.name.toUpperCase())}</h4><div>${tags}${roles.map((r) => `<span class="rolepill" style="--c:${esc(r.color || "#888")}">${esc(roleName(room, r))}</span>`).join("") || (tags ? "" : '<span class="mute small">sem cargo</span>')}</div></div>`;
     };
     const body = (p) => `${head(p)}
       <div class="prof-body">
         ${p.disabled ? '<p class="err">Esta conta está desativada.</p>' : ""}
         ${bestHtml(p.best)}
-        ${(p.t || []).length ? `<div class="prof-sec"><h4>TAGS</h4><div class="prof-tags">${tagChips(p.t)}</div></div>` : ""}
-        <div class="prof-sec"><h4>SOBRE</h4>${p.bio ? `<p class="prof-bio">${linkify(p.bio)}</p>` : `<p class="mute small">${self ? "Você ainda não escreveu nada sobre você." : "Nada escrito ainda."}</p>`}</div>
+        ${(p.t || []).length ? `<div class="prof-sec"><h4>Tags</h4><div class="prof-tags">${tagChips(p.t)}</div></div>` : ""}
+        <div class="prof-sec"><h4>Sobre</h4>${p.bio ? `<p class="prof-bio">${linkify(p.bio)}</p>` : `<p class="mute small">${self ? "Você ainda não escreveu nada sobre você." : "Nada escrito ainda."}</p>`}</div>
         ${roomHtml()}
         <div class="prof-sec prof-facts">
           ${p.created ? `<div><span class="mute">Membro desde</span><b>${since(p.created)}</b></div>` : ""}
@@ -2059,8 +2061,8 @@
           ${p.by ? `<div><span class="mute">Convidado por</span>${C.validNick(p.by) ? `<button class="link inline" data-by="${esc(p.by)}">${esc(p.by)}</button>` : `<b>${esc(p.by)}</b>`}</div>` : ""}
           <div><span class="mute">Impressão digital</span><b class="fp">${esc(pk ? C.fingerprint(C.ub64(pk)) : self ? C.fingerprint(S.id.pk) : "conferindo...")}</b></div>
         </div>
-        <div class="row">${self ? '<button class="btn primary" id="pmEdit">EDITAR PERFIL</button>' : `<button class="btn primary" id="pmDm">MENSAGEM PRIVADA</button>${calls.supported() ? '<button class="btn" id="pmCall">LIGAR</button>' : ""}`}${self ? "" : friendBtns(p.rel || relOf(nick))}${self ? "" : `<button class="btn ghost" id="pmBlock">${S.blocked.has(low(nick)) ? "DESBLOQUEAR" : "BLOQUEAR"}</button>`}<button class="btn ghost" data-close>Fechar</button></div>
-        ${!self && room && inRoom && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((x) => can(room, x)) ? `<div class="prof-sec"><h4>MODERAR NA SALA</h4><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">CARGOS</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmMute">SILENCIAR</button><button class="btn" id="pmKick">TIRAR DA SALA</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">BANIR DA SALA</button>' : ""}</div></div>` : ""}
+        <div class="row">${self ? '<button class="btn primary" id="pmEdit">Editar perfil</button>' : `<button class="btn primary" id="pmDm">Mensagem privada</button>${calls.supported() ? '<button class="btn" id="pmCall">Ligar</button>' : ""}`}${self ? "" : friendBtns(p.rel || relOf(nick))}${self ? "" : `<button class="btn ghost" id="pmBlock">${S.blocked.has(low(nick)) ? "Desbloquear" : "Bloquear"}</button>`}<button class="btn ghost" data-close>Fechar</button></div>
+        ${!self && room && inRoom && roomRank(room, nick) < roomRank(room) && ["kick", "ban", "roles"].some((x) => can(room, x)) ? `<div class="prof-sec"><h4>Moderar na sala</h4><div class="row">${can(room, "roles") ? '<button class="btn" id="pmRoles">Cargos</button>' : ""}${can(room, "kick") ? '<button class="btn" id="pmMute">Silenciar</button><button class="btn" id="pmKick">Tirar da sala</button>' : ""}${can(room, "ban") ? '<button class="btn danger" id="pmBan">Banir da sala</button>' : ""}</div></div>` : ""}
       </div>`;
     const bind = (box, close) => {
       const ed = $("#pmEdit", box); if (ed) ed.onclick = () => { close(); settingsDialog("perfil"); };
@@ -2104,16 +2106,16 @@
     const where = vr ? `${vr.name} · 🔊 ${chName(vr, st(vr).channels.find((x) => x.id === c.chan) || { id: c.chan, type: "voice" })}` : c.kind === "room" ? "sala" : c.target;
     const peers = [...c.peers.values()];
     const vol = (n) => Math.round(((calls.vols[n] == null ? 1 : calls.vols[n])) * 100);
-    bar.innerHTML = `<div class="cb-head"><span class="live">●</span><b>CALL · ${esc(where)}</b><small>${c.ringing ? `chamando ${esc(c.ringing)}...` : peers.length ? `${peers.length + 1} na call` : "esperando alguém entrar"}</small>
+    bar.innerHTML = `<div class="cb-head"><span class="live">●</span><b>Call · ${esc(where)}</b><small>${c.ringing ? `chamando ${esc(c.ringing)}...` : peers.length ? `${peers.length + 1} na call` : "esperando alguém entrar"}</small>
         <span class="grow"></span>
-        <button class="btn sm ${c.muted ? "danger" : ""}" id="cbMic" title="Microfone (Ctrl+M)">${c.muted ? "MIC DESLIGADO" : "MIC"}</button>
-        ${c.screen && c.cam ? '<button class="btn sm danger" id="cbCam">DESLIGAR CÂMERA</button>' : c.screen ? "" : '<button class="btn sm" id="cbCam">CÂMERA</button>'}
-        ${navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !c.cam ? (c.screen ? '<button class="btn sm danger" id="cbScr">PARAR TELA</button>' : '<button class="btn sm" id="cbScr">TELA</button>') : ""}
+        <button class="btn sm ${c.muted ? "danger" : ""}" id="cbMic" title="Microfone (Ctrl+M)">${c.muted ? "Mic desligado" : "MIC"}</button>
+        ${c.screen && c.cam ? '<button class="btn sm danger" id="cbCam">Desligar câmera</button>' : c.screen ? "" : '<button class="btn sm" id="cbCam">Câmera</button>'}
+        ${navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && !c.cam ? (c.screen ? '<button class="btn sm danger" id="cbScr">Parar tela</button>' : '<button class="btn sm" id="cbScr">Tela</button>') : ""}
         <button class="btn sm" id="cbVol" title="Volume geral">SOM ${Math.round(calls.master * 100)}%</button>
-        <button class="btn sm danger" id="cbEnd">SAIR</button></div>
+        <button class="btn sm danger" id="cbEnd">Sair</button></div>
       <div class="cb-peers"><div class="peer me ${c.level > 0.04 && !c.muted ? "talk" : ""}">${avatar(S.profile.a, S.profile.c, S.id.nick)}<span>você${c.screen ? (c.cam ? " · câmera ligada" : " · compartilhando") : ""}${c.ptt ? ` · ${c.talking ? "falando" : `aperte ${esc(store.get("holo.pttKey", "F9"))} para falar`}` : ""}</span></div>
       ${peers.map((p) => `<div class="peer ${p.level > 0.04 ? "talk" : ""} ${p.state !== "conectado" ? "dim" : ""}" data-peer="${esc(p.nick)}">${(() => { const pr = (vr && vr.members.get(p.nick)) || {}; return avatar(pr.a, pr.c, p.nick); })()}<span>${esc(p.nick)} <small>${p.state}${vol(p.nick) !== 100 ? ` · ${vol(p.nick)}%` : ""}</small></span>
-        ${p.screen && p.sharing ? `<button class="btn sm primary" data-view="${esc(p.nick)}">${p.cam ? "VER CÂMERA" : "VER TELA"}</button>` : ""}</div>`).join("")}</div>`;
+        ${p.screen && p.sharing ? `<button class="btn sm primary" data-view="${esc(p.nick)}">${p.cam ? "Ver câmera" : "Ver tela"}</button>` : ""}</div>`).join("")}</div>`;
     const cam = $("#cbCam");
     if (cam) cam.onclick = async () => { if (c.cam) return calls.stopScreen(); try { await calls.shareCamera(); } catch (e) { toast("Não deu para ligar a câmera: " + (e && e.name === "NotAllowedError" ? "o navegador não deixou" : (e.message || e)), "err"); } };
     $("#cbMic").onclick = () => calls.toggleMute();
@@ -2121,7 +2123,7 @@
     const scr = $("#cbScr");
     if (scr) scr.onclick = () => c.screen ? calls.stopScreen() : modal(`<h2>Compartilhar a tela</h2><label class="field">Qualidade<select id="q">
         <option value="leve">Leve (720p, 15 qps): internet fraca</option><option value="normal" selected>Normal (1080p, 30 qps)</option><option value="nitido">Nítida (1440p, 30 qps): texto pequeno</option></select></label>
-        <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">COMPARTILHAR</button></div>`, (box, close) => {
+        <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Compartilhar</button></div>`, (box, close) => {
         $("#q", box).value = c.quality || "normal";
         $("#go", box).onclick = async () => { const q = $("#q", box).value; close(); try { await calls.shareScreen(q); } catch (e) { if (e && e.name !== "NotAllowedError") toast("Não deu para compartilhar: " + (e.message || e), "err"); } };
       });
@@ -2132,7 +2134,7 @@
   function volumeDialog(nick) {
     const v = nick ? (calls.vols[nick] == null ? 1 : calls.vols[nick]) : calls.master;
     modal(`<h2>${nick ? "Volume de " + esc(nick) : "Volume geral"}</h2>
-      <input type="range" id="vol" min="0" max="200" step="5" value="${Math.round(v * 100)}"><div class="row"><b id="volT">${Math.round(v * 100)}%</b><span class="grow"></span>${nick ? '<button class="btn" id="mute">SILENCIAR</button>' : ""}<button class="btn" data-close>OK</button></div>
+      <input type="range" id="vol" min="0" max="200" step="5" value="${Math.round(v * 100)}"><div class="row"><b id="volT">${Math.round(v * 100)}%</b><span class="grow"></span>${nick ? '<button class="btn" id="mute">Silenciar</button>' : ""}<button class="btn" data-close>OK</button></div>
       <p class="mute small">${nick ? "Vale só no seu aparelho: a pessoa não fica sabendo. É lembrado nas próximas calls." : "Volume de todos na call."}</p>`, (box) => {
       const r = $("#vol", box);
       r.oninput = () => { $("#volT", box).textContent = r.value + "%"; nick ? calls.setVolume(nick, r.value / 100) : calls.setMaster(r.value / 100); };
@@ -2142,7 +2144,7 @@
   function viewScreen(nick) {
     const p = calls.active() && calls.active().peers.get(nick);
     if (!p || !p.screen) return;
-    modal(`<div class="screen-view"><div class="row"><b>${p.cam ? "Câmera" : "Tela"} de ${esc(nick)}</b><span class="grow"></span><button class="btn sm" id="fs">TELA CHEIA</button><button class="btn sm" data-close>FECHAR</button></div><video id="vid" autoplay playsinline muted></video></div>`, (box) => {
+    modal(`<div class="screen-view"><div class="row"><b>${p.cam ? "Câmera" : "Tela"} de ${esc(nick)}</b><span class="grow"></span><button class="btn sm" id="fs">Tela cheia</button><button class="btn sm" data-close>Fechar</button></div><video id="vid" autoplay playsinline muted></video></div>`, (box) => {
       const vid = $("#vid", box); vid.srcObject = p.screen;
       $("#fs", box).onclick = () => vid.requestFullscreen && vid.requestFullscreen();
       vid.ondblclick = () => vid.requestFullscreen && vid.requestFullscreen();
@@ -2163,8 +2165,8 @@
         const r = await ask({ op: "adm_users" }, "adm_users");
         const mine = myRank(), canUsers = P.includes("users"), canTags = P.includes("tags");
         body.innerHTML = `<table class="adm"><thead><tr><th>Nick</th><th>Convidado por</th><th>Conta desde</th><th>Último acesso</th><th></th></tr></thead><tbody>${r.list.map((u) => `<tr class="${u.disabled ? "off" : ""}">
-          <td><b>${esc(u.nick)}</b> ${(u.tags || []).map((id) => tagDef(id)).filter(Boolean).map((t) => `<span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span>`).join(" ")}${u.online ? ' <span class="live">●</span>' : ""}${u.disabled ? ' <span class="tag bad">DESATIVADA</span>' : ""}${u.totp ? ' <span class="tag ok">2 ETAPAS</span>' : ""}<br><span class="mute small">${u.email ? esc(u.email) + (u.email_ok ? " ✓" : " (não confirmado)") : "sem e-mail"}</span></td><td>${esc(u.by || "")}</td><td>${u.created ? fmtDay(u.created * 1000) : ""}</td><td>${u.seen ? fmtDay(u.seen * 1000) + " " + fmtTime(u.seen * 1000) : "nunca"}</td>
-          <td class="acts">${low(u.nick) === low(S.id.nick) ? '<span class="mute small">você</span>' : (u.rank || 0) >= mine ? '<span class="mute small">acima de você</span>' : `${canTags ? `<button class="btn sm" data-tg="${esc(u.nick)}">TAGS</button>` : ""}${canUsers ? `<button class="btn sm" data-dis="${esc(u.nick)}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? "REATIVAR" : "DESATIVAR"}</button><button class="btn sm danger" data-del="${esc(u.nick)}">APAGAR</button>${u.totp ? `<button class="btn sm" data-r2="${esc(u.nick)}">DESLIGAR 2 ETAPAS</button>` : ""}` : ""}`}</td></tr>`).join("")}</tbody></table>
+          <td><b>${esc(u.nick)}</b> ${(u.tags || []).map((id) => tagDef(id)).filter(Boolean).map((t) => `<span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span>`).join(" ")}${u.online ? ' <span class="live">●</span>' : ""}${u.disabled ? ' <span class="tag bad">Desativada</span>' : ""}${u.totp ? ' <span class="tag ok">2 Etapas</span>' : ""}<br><span class="mute small">${u.email ? esc(u.email) + (u.email_ok ? " ✓" : " (não confirmado)") : "sem e-mail"}</span></td><td>${esc(u.by || "")}</td><td>${u.created ? fmtDay(u.created * 1000) : ""}</td><td>${u.seen ? fmtDay(u.seen * 1000) + " " + fmtTime(u.seen * 1000) : "nunca"}</td>
+          <td class="acts">${low(u.nick) === low(S.id.nick) ? '<span class="mute small">você</span>' : (u.rank || 0) >= mine ? '<span class="mute small">acima de você</span>' : `${canTags ? `<button class="btn sm" data-tg="${esc(u.nick)}">Tags</button>` : ""}${canUsers ? `<button class="btn sm" data-dis="${esc(u.nick)}" data-v="${u.disabled ? 0 : 1}">${u.disabled ? "Reativar" : "Desativar"}</button><button class="btn sm danger" data-del="${esc(u.nick)}">Apagar</button>${u.totp ? `<button class="btn sm" data-r2="${esc(u.nick)}">Desligar 2 etapas</button>` : ""}` : ""}`}</td></tr>`).join("")}</tbody></table>
           <p class="mute small">${r.list.length} contas. Desativar derruba a pessoa na hora e impede o login. Apagar libera o nick (a pessoa perde a conta). Ninguém, nem o administrador, consegue ler as mensagens.</p>`;
         body.querySelectorAll("[data-dis]").forEach((b) => b.onclick = async () => { const r2 = await ask({ op: "adm_set", nick: b.dataset.dis, disabled: b.dataset.v === "1" }, "adm_done"); if (r2.op === "error") toast(r2.msg, "err"); renderAdmin(v); });
         body.querySelectorAll("[data-tg]").forEach((b) => b.onclick = () => userTagsDialog(r.list.find((u) => u.nick === b.dataset.tg), () => renderAdmin(v)));
@@ -2173,15 +2175,15 @@
       } else if (tab === "invites") {
         const r = await ask({ op: "invites", all: true }, "invites");
         const st = { open: "aberto", used: "usado", revoked: "cancelado", expired: "expirou" };
-        body.innerHTML = `<div class="row"><button class="btn primary" id="admNew">GERAR CONVITE</button></div><table class="adm"><thead><tr><th>Código</th><th>De</th><th>Situação</th><th>Criado</th><th></th></tr></thead><tbody>${r.list.map((i) => `<tr><td><code>${esc(i.code)}</code></td><td>${esc(i.by)}</td><td>${esc(st[i.state])}${i.usedBy ? " por <b>" + esc(i.usedBy) + "</b>" : ""}</td><td>${fmtDay(i.created * 1000)}</td>
-          <td class="acts">${i.state === "open" ? `<button class="btn sm" data-cp="${esc(i.code)}">COPIAR LINK</button><button class="btn sm ghost" data-rv="${esc(i.code)}">CANCELAR</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
+        body.innerHTML = `<div class="row"><button class="btn primary" id="admNew">Gerar convite</button></div><table class="adm"><thead><tr><th>Código</th><th>De</th><th>Situação</th><th>Criado</th><th></th></tr></thead><tbody>${r.list.map((i) => `<tr><td><code>${esc(i.code)}</code></td><td>${esc(i.by)}</td><td>${esc(st[i.state])}${i.usedBy ? " por <b>" + esc(i.usedBy) + "</b>" : ""}</td><td>${fmtDay(i.created * 1000)}</td>
+          <td class="acts">${i.state === "open" ? `<button class="btn sm" data-cp="${esc(i.code)}">Copiar link</button><button class="btn sm ghost" data-rv="${esc(i.code)}">Cancelar</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
         $("#admNew", body).onclick = () => invitesDialog();
         body.querySelectorAll("[data-cp]").forEach((b) => b.onclick = () => navigator.clipboard.writeText(inviteLink(b.dataset.cp)).then(() => toast("Link copiado", "ok")));
         body.querySelectorAll("[data-rv]").forEach((b) => b.onclick = async () => { await ask({ op: "invite_del", code: b.dataset.rv }, "invite_deleted"); renderAdmin(v); });
       } else if (tab === "rooms") {
         const r = await ask({ op: "adm_rooms" }, "adm_rooms");
         body.innerHTML = r.list.length ? `<table class="adm"><thead><tr><th>Sala</th><th>Dono</th><th>Histórico</th><th>Pessoas</th><th></th></tr></thead><tbody>${r.list.map((x) => `<tr><td><b># ${esc(x.name)}</b><br><span class="mute small">${esc(x.topic)}</span></td><td>${esc(x.owner)}</td><td>${esc(HIST[x.history] || x.history)}</td><td>${x.count}</td>
-          <td class="acts"><button class="btn sm danger" data-rd="${esc(x.name)}">TIRAR DA LISTA E APAGAR O HISTÓRICO</button></td></tr>`).join("")}</tbody></table>` : '<p class="mute">Nenhuma sala pública.</p>';
+          <td class="acts"><button class="btn sm danger" data-rd="${esc(x.name)}">Tirar da lista e apagar o histórico</button></td></tr>`).join("")}</tbody></table>` : '<p class="mute">Nenhuma sala pública.</p>';
         body.querySelectorAll("[data-rd]").forEach((b) => b.onclick = async () => { if (!confirm(`Tirar ${b.dataset.rd} da lista e apagar o histórico guardado dela?`)) return; await ask({ op: "adm_room_del", name: b.dataset.rd }, "adm_done"); renderAdmin(v); });
       } else if (tab === "saude") {
         const h = await ask({ op: "adm_health" }, "adm_health");
@@ -2194,12 +2196,12 @@
             <div><b>${h.online}</b><span>pessoas online</span></div><div><b>${h.waiting}/${h.max_espera}</b><span>esperando mensagens (limite)</span></div>
             <div><b>${h.peak}</b><span>pico de espera hoje</span></div><div><b>${h.short}</b><span>vezes que lotou hoje</span></div></div>
             <p class="mute small">Quando lota, quem chega passa a buscar a cada 2–4 s (não derruba o site). Se lotar sempre, aumente <code>max_espera</code> no holo-config.php (com cuidado: cada um é um processo do PHP) ou diminua <code>poll_wait</code>.</p></section>
-          <section class="set-card"><h3>Servidor</h3><p>Holo ${esc(h.version)} (app mínimo ${esc(h.min_client)}) · PHP ${esc(h.php)} · memória ${esc(h.memory)} · envio máximo ${esc(h.post_max)}</p>
+          <section class="set-card"><h3>Servidor</h3><p>Fogueira ${esc(h.version)} (app mínimo ${esc(h.min_client)}) · PHP ${esc(h.php)} · memória ${esc(h.memory)} · envio máximo ${esc(h.post_max)}</p>
             <p>${Object.entries(h.ext).map(([k, v]) => `${okc(v)} ${k}`).join(" &nbsp; ")} &nbsp; ${okc(h.push)} aviso no celular &nbsp; ${okc(h.gif)} GIFs</p></section>
           <section class="set-card"><h3>Espaço</h3><table class="adm"><tbody>${Object.entries(h.disk).map(([k, [n, b]]) => `<tr><td>${esc(NAMES[k] || k)}</td><td>${n} arquivos</td><td>${mb(b)}</td></tr>`).join("")}</tbody></table>${h.free != null ? `<p class="mute small">Livre no disco: ${mb(h.free)}</p>` : ""}</section>
-          <section class="set-card"><h3>Erros recentes do servidor</h3>${h.errors.length ? `<pre class="code errlog">${esc(h.errors.slice().reverse().join("\n"))}</pre><div class="row"><button class="btn sm ghost" id="errClr">LIMPAR</button></div>` : '<p class="mute">Nenhum erro registrado. 👍</p>'}</section>
+          <section class="set-card"><h3>Erros recentes do servidor</h3>${h.errors.length ? `<pre class="code errlog">${esc(h.errors.slice().reverse().join("\n"))}</pre><div class="row"><button class="btn sm ghost" id="errClr">Limpar</button></div>` : '<p class="mute">Nenhum erro registrado. 👍</p>'}</section>
           ${P.includes("users") ? `<section class="set-card"><h3>Backup</h3><p class="mute">Baixa contas, salas, histórico (cifrado), convites e configurações, num arquivo cifrado com a senha abaixo. Ficam de fora: sessões e os arquivos da conversa. Guarde o arquivo e a senha em lugares diferentes.</p>
-            <div class="row"><input id="bkPass" type="password" placeholder="senha do backup (10+ caracteres)" autocomplete="new-password"><button class="btn primary" id="bkGo">BAIXAR BACKUP</button></div>
+            <div class="row"><input id="bkPass" type="password" placeholder="senha do backup (10+ caracteres)" autocomplete="new-password"><button class="btn primary" id="bkGo">Baixar backup</button></div>
             <p class="mute small">Para restaurar: <code>node scripts/restaurar-backup.js arquivo.holobak pasta</code> (no repositório do servidor) e envie a pasta para a pasta de dados da hospedagem.</p></section>` : ""}</div>`;
         const ec = $("#errClr", body); if (ec) ec.onclick = async () => { await ask({ op: "adm_errors_clear" }, "adm_done"); renderAdmin(v); };
         const bk = $("#bkGo", body);
@@ -2217,17 +2219,17 @@
       } else if (tab === "gif") {
         const g = await ask({ op: "adm_gif_get" }, "adm_gif");
         body.innerHTML = `<section class="set-card"><h3>GIFs (GIPHY)</h3>
-          <p>${g.on ? '<span class="gtag" style="--c:#19e6a4">LIGADO</span> o botão GIF aparece no chat.' : '<span class="gtag" style="--c:#ff2e40">DESLIGADO</span> falta a chave do GIPHY.'}</p>
+          <p>${g.on ? '<span class="gtag" style="--c:#19e6a4">Ligado</span> o botão GIF aparece no chat.' : '<span class="gtag" style="--c:#ff2e40">Desligado</span> falta a chave do GIPHY.'}</p>
           ${g.file ? '<p class="mute small">A chave está no holo-config.php da hospedagem (ela vale antes desta). Para trocar aqui, tire a de lá.</p>' : ""}
-          <ol class="mute small"><li>Entre em <b>developers.giphy.com/dashboard</b> e faça login.</li><li><b>Create an App</b> › <b>API</b> › dê um nome (ex.: Holo).</li><li>Copie a <b>API Key</b> e cole abaixo.</li></ol>
+          <ol class="mute small"><li>Entre em <b>developers.giphy.com/dashboard</b> e faça login.</li><li><b>Create an App</b> › <b>API</b> › dê um nome (ex.: Fogueira).</li><li>Copie a <b>API Key</b> e cole abaixo.</li></ol>
           <label class="field">Chave do GIPHY<input id="gk" maxlength="64" placeholder="${g.on ? "(já configurada: cole outra para trocar)" : "cole a API Key aqui"}" spellcheck="false" autocomplete="off"></label>
           <label class="field">Classificação<select id="gr"><option value="g">Livre (G)</option><option value="pg">PG</option><option value="pg-13">PG-13</option><option value="r">R (adulto)</option></select></label>
-          <div class="row"><button class="btn primary" id="gGo">SALVAR</button>${g.on && !g.file ? '<button class="btn ghost" id="gOff">DESLIGAR OS GIFs</button>' : ""}</div></section>`;
+          <div class="row"><button class="btn primary" id="gGo">Salvar</button>${g.on && !g.file ? '<button class="btn ghost" id="gOff">DESLIGAR OS GIFs</button>' : ""}</div></section>`;
         $("#gr", body).value = g.rating || "pg-13";
         $("#gGo", body).onclick = async () => { const k = $("#gk", body).value.trim(); const x = await ask({ op: "adm_gif", rating: $("#gr", body).value, ...(k ? { key: k } : {}) }, "adm_gif"); if (x.op === "error") return toast(x.msg, "err"); toast(x.on ? "GIFs ligados para todos" : "Salvo", "ok"); renderAdmin(v); };
         const off = $("#gOff", body); if (off) off.onclick = async () => { await ask({ op: "adm_gif", key: "", rating: $("#gr", body).value }, "adm_gif"); toast("GIFs desligados", "ok"); renderAdmin(v); };
       } else {
-        body.innerHTML = `<label class="field">Aviso que aparece para todos (deixe vazio para tirar)<textarea id="motd" rows="3" maxlength="300"></textarea></label><div class="row"><button class="btn primary" id="motdGo">PUBLICAR AVISO</button></div>`;
+        body.innerHTML = `<label class="field">Aviso que aparece para todos (deixe vazio para tirar)<textarea id="motd" rows="3" maxlength="300"></textarea></label><div class="row"><button class="btn primary" id="motdGo">Publicar aviso</button></div>`;
         $("#motd", body).value = store.get("holo.motdSeen", "");
         $("#motdGo", body).onclick = async () => { await ask({ op: "adm_motd", text: $("#motd", body).value.trim() }, "adm_done"); toast("Aviso publicado", "ok"); };
       }
@@ -2239,7 +2241,7 @@
     modal(`<h2>${create ? "Criar sala" : "Entrar em sala com senha"}</h2>
       <label class="field">Nome da sala<input id="rn" maxlength="40" placeholder="ex.: Ikebukuro"></label>
       ${create ? '<label class="field">Assunto (opcional)<input id="rt" maxlength="140" placeholder="do que se fala aqui"></label>' : ""}
-      <label class="field">Senha ${create ? ((S.perms || []).includes("public_rooms") ? "(opcional: com senha, a sala não aparece na lista)" : "(obrigatória: só quem tem tag com permissão cria sala pública)") : ""}<div class="row"><input id="rp" type="text" autocomplete="off" spellcheck="false" placeholder="${create ? "sem senha" : "senha da sala"}"><button class="btn" type="button" id="gen">GERAR</button></div></label>
+      <label class="field">Senha ${create ? ((S.perms || []).includes("public_rooms") ? "(opcional: com senha, a sala não aparece na lista)" : "(obrigatória: só quem tem tag com permissão cria sala pública)") : ""}<div class="row"><input id="rp" type="text" autocomplete="off" spellcheck="false" placeholder="${create ? "sem senha" : "senha da sala"}"><button class="btn" type="button" id="gen">Gerar</button></div></label>
       ${create && (S.perms || []).includes("public_rooms") ? '<label class="check"><input type="checkbox" id="rpub" checked> Mostrar na lista de salas públicas</label>' : ""}
       <label class="field">Histórico ${create ? "" : "(se a sala ainda não existir, você vira o dono)"}<select id="rh">
         <option value="off">Sem histórico: só vê quem está na sala na hora</option><option value="1d">Guardar 1 dia</option><option value="7d" selected>Guardar 7 dias</option>
@@ -2247,7 +2249,7 @@
       <p class="mute small">Quem cria a sala é o dono: cria canais de texto e de voz, cargos, escolhe o histórico e pode tirar ou banir pessoas. O histórico fica no servidor cifrado: ele não lê.</p>
       <p class="mute small">Todos que usarem o mesmo nome e a mesma senha se encontram. A senha nunca sai do seu aparelho: use o GERAR para uma senha forte.</p>
       <div class="err" id="re" hidden></div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${create ? "CRIAR" : "ENTRAR"}</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">${create ? "Criar" : "Entrar"}</button></div>`, (box, close) => {
       const pub = $("#rpub", box), pw = $("#rp", box);
       const sync = () => { if (pub) { pub.disabled = !!pw.value; if (pw.value) pub.checked = false; } };
       pw.oninput = sync;
@@ -2265,7 +2267,7 @@
   }
   function dmDialog() {
     modal(`<h2>Mensagem privada</h2><label class="field">Nick da pessoa<input id="dn" maxlength="40" spellcheck="false" autocapitalize="off"></label><div class="err" id="de" hidden></div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">ABRIR</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Abrir</button></div>`, (box, close) => {
       const go = async () => { try { await openDm($("#dn", box).value); close(); } catch (e) { const er = $("#de", box); er.textContent = e.message; er.hidden = false; } };
       $("#go", box).onclick = go; $("#dn", box).onkeydown = (e) => { if (e.key === "Enter") go(); };
     });
@@ -2273,13 +2275,13 @@
   function exportDialog() {
     modal(`<h2>Backup da chave</h2><p>A chave prova que o nick <b>${esc(S.id.nick)}</b> é seu. Sem ela (navegador limpo, outro aparelho) você perde o nick.</p>
       <label class="field">Senha do backup<input id="p1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="p2" type="password" autocomplete="new-password"></label>
-      <p class="mute small">O arquivo sai protegido por essa senha (Argon2id). Ele também abre no módulo Holo da Arasaka Central.</p><div class="err" id="xe" hidden></div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">SALVAR ARQUIVO</button></div>`, (box, close) => {
+      <p class="mute small">O arquivo sai protegido por essa senha (Argon2id). Ele também abre no módulo Fogueira da Central.</p><div class="err" id="xe" hidden></div>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Salvar arquivo</button></div>`, (box, close) => {
       $("#go", box).onclick = () => {
         const a = $("#p1", box).value, b = $("#p2", box).value, er = $("#xe", box);
         if (a.length < 8) { er.textContent = "Use pelo menos 8 caracteres"; er.hidden = false; return; }
         if (a !== b) { er.textContent = "As senhas não batem"; er.hidden = false; return; }
-        $("#go", box).disabled = true; $("#go", box).textContent = "PROTEGENDO...";
+        $("#go", box).disabled = true; $("#go", box).textContent = "Protegendo...";
         setTimeout(() => {
           try { download(`holo-${S.id.nick}.key`, C.exportKey(S.id, a)); store.set("holo.backupDone", true); $("#banner").hidden = true; close(); toast("Backup salvo. Guarde o arquivo e a senha.", "ok"); }
           catch (e) { er.textContent = "Não deu para proteger a chave neste navegador: " + e.message; er.hidden = false; $("#go", box).disabled = false; }
@@ -2293,7 +2295,7 @@
     if (!text) return null;
     let pw = "";
     if (C.needsPassword(text)) {
-      pw = await new Promise((resolve) => modal(`<h2>Senha do backup</h2><label class="field">Senha<input id="ip" type="password"></label><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">ABRIR</button></div>`, (box, close) => {
+      pw = await new Promise((resolve) => modal(`<h2>Senha do backup</h2><label class="field">Senha<input id="ip" type="password"></label><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Abrir</button></div>`, (box, close) => {
         const go = () => { const v = $("#ip", box).value; close(); resolve(v); };
         $("#go", box).onclick = go; $("#ip", box).onkeydown = (e) => { if (e.key === "Enter") go(); };
       }, { onClose: () => resolve(pw || null) }));
@@ -2307,7 +2309,7 @@
   function passwordDialog() {
     modal(`<h2>Trocar a senha</h2><label class="field">Senha atual<input id="p0" type="password" autocomplete="current-password"></label>
       <label class="field">Nova senha<input id="p1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="p2" type="password" autocomplete="new-password"></label>
-      <div class="err" id="pe" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">TROCAR</button></div>`, (box, close) => {
+      <div class="err" id="pe" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Trocar</button></div>`, (box, close) => {
       const er = (t) => { $("#pe", box).textContent = t; $("#pe", box).hidden = !t; };
       $("#go", box).onclick = async () => {
         const p0 = $("#p0", box).value, p1 = $("#p1", box).value;
@@ -2348,14 +2350,14 @@
         const r = await ask({ op: "invites" }, "invites");
         const st = { open: "aberto", used: "usado", revoked: "cancelado", expired: "expirou" };
         list.innerHTML = r.list.length ? r.list.map((i) => `<div class="inv ${i.state}"><code>${esc(i.code)}</code><span class="grow">${esc(st[i.state])}${i.usedBy ? " por <b>" + esc(i.usedBy) + "</b>" : ""}${i.state === "open" ? " · vale até " + fmtDay(i.exp * 1000) : ""}</span>
-          ${i.state === "open" ? `<button class="btn sm" data-copy="${esc(i.code)}">COPIAR LINK</button><button class="btn sm ghost" data-del="${esc(i.code)}">CANCELAR</button>` : ""}</div>`).join("") : '<p class="mute">Nenhum convite ainda.</p>';
+          ${i.state === "open" ? `<button class="btn sm" data-copy="${esc(i.code)}">Copiar link</button><button class="btn sm ghost" data-del="${esc(i.code)}">Cancelar</button>` : ""}</div>`).join("") : '<p class="mute">Nenhum convite ainda.</p>';
         list.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => navigator.clipboard.writeText(inviteLink(b.dataset.copy)).then(() => toast("Link do convite copiado", "ok")));
         list.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { await ask({ op: "invite_del", code: b.dataset.del }, "invite_deleted"); draw(box); });
       } catch (e) { list.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
     };
     modal(`<h2>Convites</h2><p class="mute">Só entra quem recebe um convite de quem já tem conta. Cada convite vale para uma pessoa, por 7 dias. Você responde por quem convida.</p>
-      <div class="row"><button class="btn primary" id="ivNew">GERAR CONVITE</button><span class="mute small" id="ivLimit"></span></div>
-      <div class="inv-new" id="ivShow" hidden></div><div class="side-title" style="padding-left:0">MEUS CONVITES</div><div id="ivList"><div class="spin-s">carregando...</div></div>
+      <div class="row"><button class="btn primary" id="ivNew">Gerar convite</button><span class="mute small" id="ivLimit"></span></div>
+      <div class="inv-new" id="ivShow" hidden></div><div class="side-title" style="padding-left:0">Meus convites</div><div id="ivList"><div class="spin-s">carregando...</div></div>
       <div class="row end"><button class="btn" data-close>Fechar</button></div>`, (box) => {
       if (!S.admin) $("#ivLimit", box).textContent = "até 5 abertos ao mesmo tempo";
       $("#ivNew", box).onclick = async () => {
@@ -2365,7 +2367,7 @@
           const link = inviteLink(r.code);
           const show = $("#ivShow", box);
           show.hidden = false;
-          show.innerHTML = `<div class="code">${esc(r.code)}</div><div class="row"><input readonly value="${esc(link)}"><button class="btn" id="ivCopy">COPIAR LINK</button></div><small class="mute">Mande o link (ou o código) para a pessoa. Ela abre, escolhe o nick e a senha e pronto.</small>`;
+          show.innerHTML = `<div class="code">${esc(r.code)}</div><div class="row"><input readonly value="${esc(link)}"><button class="btn" id="ivCopy">Copiar link</button></div><small class="mute">Mande o link (ou o código) para a pessoa. Ela abre, escolhe o nick e a senha e pronto.</small>`;
           $("#ivCopy", box).onclick = () => navigator.clipboard.writeText(link).then(() => toast("Link copiado", "ok"));
           draw(box);
         } catch (e) { toast(e.message, "err"); }
@@ -2399,18 +2401,18 @@
       <section class="set-card"><h3>E-mail ${status}</h3>
         <p class="mute">${me.email ? `Atual: <b>${esc(me.email_full || me.email)}</b>. ` : ""}É por ele que você recupera a conta em <b>Esqueci a senha</b>. ${me.email_ok ? "" : "Sem e-mail confirmado, quem esquece a senha perde a conta."}</p>
         <div class="row"><input id="setMail" type="email" maxlength="120" autocomplete="email" placeholder="${me.email ? "novo e-mail" : "seu@email.com"}"><button class="btn primary" id="setMailGo">${me.email ? "TROCAR E-MAIL" : "CADASTRAR E-MAIL"}</button></div>
-        <div class="row" id="setCodeRow" ${me.email && !me.email_ok && me.email_pending ? "" : "hidden"}><input id="setCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="código de 6 dígitos que chegou no e-mail"><button class="btn primary" id="setCodeGo">CONFIRMAR</button>${me.email && !me.email_ok ? '<button class="btn ghost" id="setResend">REENVIAR CÓDIGO</button>' : ""}</div>
+        <div class="row" id="setCodeRow" ${me.email && !me.email_ok && me.email_pending ? "" : "hidden"}><input id="setCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="código de 6 dígitos que chegou no e-mail"><button class="btn primary" id="setCodeGo">Confirmar</button>${me.email && !me.email_ok ? '<button class="btn ghost" id="setResend">Reenviar código</button>' : ""}</div>
         <div class="err" id="setMailErr" hidden></div></section>
       <section class="set-card"><h3>Senha</h3>
         <p class="mute">A senha nunca sai deste aparelho: ela protege a sua chave de conversa, guardada cifrada no servidor.</p>
         <div class="grid3"><label class="field">Senha atual<input id="pw0" type="password" autocomplete="current-password"></label><label class="field">Nova senha<input id="pw1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="pw2" type="password" autocomplete="new-password"></label></div>
-        <div class="row"><button class="btn" id="pwGo">TROCAR SENHA</button></div><div class="err" id="pwErr" hidden></div></section>
+        <div class="row"><button class="btn" id="pwGo">Trocar senha</button></div><div class="err" id="pwErr" hidden></div></section>
       <section class="set-card"><h3>Verificação em duas etapas ${me.totp ? '<span class="pill ok">ligada</span>' : '<span class="pill">desligada</span>'}</h3>
-        <p class="mute">${me.totp ? `Ao entrar (e ao recuperar a conta), o HOLO pede o código do app autenticador. Restam <b>${me.backup_left}</b> códigos reserva.` : "Com ela ligada, quem descobrir a sua senha ainda precisa do código do seu celular (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...)."}</p>
-        <div class="row"><button class="btn ${me.totp ? "danger" : "primary"}" id="tfGo">${me.totp ? "DESLIGAR DUAS ETAPAS" : "LIGAR DUAS ETAPAS"}</button>${me.totp ? '<span class="mute small">Para gerar novos códigos reserva, desligue e ligue de novo.</span>' : ""}</div></section>
+        <p class="mute">${me.totp ? `Ao entrar (e ao recuperar a conta), a Fogueira pede o código do app autenticador. Restam <b>${me.backup_left}</b> códigos reserva.` : "Com ela ligada, quem descobrir a sua senha ainda precisa do código do seu celular (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...)."}</p>
+        <div class="row"><button class="btn ${me.totp ? "danger" : "primary"}" id="tfGo">${me.totp ? "Desligar duas etapas" : "Ligar duas etapas"}</button>${me.totp ? '<span class="mute small">Para gerar novos códigos reserva, desligue e ligue de novo.</span>' : ""}</div></section>
       <section class="set-card"><h3>Chave de conversa</h3>
         <p class="mute">Impressão digital: <span class="fp">${esc(S.id.fp)}</span>. Mostre para quem quiser conferir que fala com você.</p>
-        <div class="row"><button class="btn" id="bkGo">BAIXAR BACKUP DA CHAVE</button><span class="mute small">Cópia extra, protegida por senha.</span></div></section>`;
+        <div class="row"><button class="btn" id="bkGo">Baixar backup da chave</button><span class="mute small">Cópia extra, protegida por senha.</span></div></section>`;
     const mailErr = (t) => { $("#setMailErr", body).textContent = t || ""; $("#setMailErr", body).hidden = !t; };
     const sendCode = async (email) => {
       const r = await ask({ op: "email_set", email }, "email_sent");
@@ -2453,17 +2455,17 @@
   async function settingsProfile(body) {
     let prof = { ...S.profile };
     const me = await ask({ op: "me" }, "me").catch(() => S.me || {});
-    body.innerHTML = `<section class="set-card"><h3>Perfil <button class="btn sm" id="pfView">VER COMO OS OUTROS VEEM</button></h3>
+    body.innerHTML = `<section class="set-card"><h3>Perfil <button class="btn sm" id="pfView">Ver como os outros veem</button></h3>
       <div class="me-big" id="pfPrev"></div>
       <div class="field">Foto de perfil <small class="mute">(no lugar do avatar; JPG, PNG ou WebP)</small>
-        <div class="row"><button class="btn" id="pfPhoto">ESCOLHER FOTO</button><button class="btn ghost" id="pfPhotoDel" ${me.ph ? "" : "hidden"}>TIRAR FOTO</button><input type="file" id="pfPhotoFile" accept="image/jpeg,image/png,image/webp" hidden></div></div>
+        <div class="row"><button class="btn" id="pfPhoto">Escolher foto</button><button class="btn ghost" id="pfPhotoDel" ${me.ph ? "" : "hidden"}>Tirar foto</button><input type="file" id="pfPhotoFile" accept="image/jpeg,image/png,image/webp" hidden></div></div>
       <div class="field">Banner do perfil ${(S.perms || []).includes("banner") ? '<small class="mute">(imagem larga no topo do seu perfil)</small>' : '<small class="mute">(só para quem tem tag com essa permissão, como Tester)</small>'}
         ${(S.perms || []).includes("banner") ? `<div class="pf-banner" id="pfBan">${me.bh ? `<img src="${esc(mediaUrl("banner", S.id.nick, me.bh))}" alt="">` : '<span class="mute small">sem banner</span>'}</div>
-        <div class="row"><button class="btn" id="pfBanBtn">ESCOLHER BANNER</button><button class="btn ghost" id="pfBanDel" ${me.bh ? "" : "hidden"}>TIRAR BANNER</button><input type="file" id="pfBanFile" accept="image/jpeg,image/png,image/webp" hidden></div>` : ""}</div>
+        <div class="row"><button class="btn" id="pfBanBtn">Escolher banner</button><button class="btn ghost" id="pfBanDel" ${me.bh ? "" : "hidden"}>Tirar banner</button><input type="file" id="pfBanFile" accept="image/jpeg,image/png,image/webp" hidden></div>` : ""}</div>
       <label class="field">Status <small class="mute">(frase curta que aparece embaixo do nome)</small><input id="pfStatus" maxlength="60" placeholder="ex.: jogando, estudando, ausente..."></label>
       <label class="field">Sobre você <small class="mute" id="pfBioN"></small><textarea id="pfBio" maxlength="300" rows="4" placeholder="Conte um pouco sobre você. Aparece no seu perfil para quem clicar no seu nome."></textarea></label>
       <div class="field">Avatar<div class="avatars" id="sAv"></div></div><div class="field">Cor do nick<div class="colors" id="sCo"></div></div>
-      <div class="row"><button class="btn primary" id="sProf">SALVAR PERFIL</button><span class="mute small">Vale em qualquer aparelho em que você entrar.</span></div></section>`;
+      <div class="row"><button class="btn primary" id="sProf">Salvar perfil</button><span class="mute small">Vale em qualquer aparelho em que você entrar.</span></div></section>`;
     const draw = () => {
       $("#pfPrev", body).innerHTML = `${avatar(prof.a, prof.c, S.id.nick)}<div><b style="color:${esc(prof.c)}">${esc(S.id.nick)}</b><small>${tagChips(S.myTags) || "conta"}</small></div>`;
       $("#sAv", body).innerHTML = AV.list.map((n, i) => `<button type="button" class="avb ${i === prof.a ? "on" : ""}" data-a="${i}" title="${esc(n)}">${AV.svg(i, prof.c)}</button>`).join("");
@@ -2522,14 +2524,14 @@
   }
   function settingsInvites(body) {
     body.innerHTML = `<section class="set-card"><h3>Convites</h3><p class="mute">Só entra quem recebe um convite de quem já tem conta. Cada convite vale para uma pessoa, por 7 dias.${S.admin ? "" : " Até 5 abertos ao mesmo tempo."}</p>
-      <div class="row"><button class="btn primary" id="ivOpen">GERAR E VER CONVITES</button></div></section>`;
+      <div class="row"><button class="btn primary" id="ivOpen">Gerar e ver convites</button></div></section>`;
     $("#ivOpen", body).onclick = () => invitesDialog();
   }
   function settingsAlerts(body) {
     body.innerHTML = `<section class="set-card"><h3>Avisos</h3>
         <label class="check"><input type="checkbox" id="sSound" ${S.settings.sound ? "checked" : ""}> Som de mensagem</label>
         <label class="check"><input type="checkbox" id="sNotif" ${S.settings.notify ? "checked" : ""}> Notificação quando a janela estiver em segundo plano</label>
-        ${pushOk() ? `<label class="check"><input type="checkbox" id="sPush" ${store.get("holo.push", false) ? "checked" : ""}> Avisar neste aparelho mesmo com o Holo fechado (mensagens privadas)</label>
+        ${pushOk() ? `<label class="check"><input type="checkbox" id="sPush" ${store.get("holo.push", false) ? "checked" : ""}> Avisar neste aparelho mesmo com a Fogueira fechada (mensagens privadas)</label>
         <p class="mute small">O aviso diz só "mensagem privada nova": o texto continua cifrado e o servidor não lê. No iPhone, primeiro adicione o site à Tela de Início (Compartilhar › Adicionar à Tela de Início) e abra por lá. Em "não perturbe", nada chega.</p>` : ""}
         <label class="check"><input type="checkbox" id="sTyping" ${S.settings.typing ? "checked" : ""}> Mostrar para os outros quando estou digitando</label></section>
       <section class="set-card"><h3>Calls</h3>
@@ -2537,20 +2539,20 @@
         <label class="check"><input type="checkbox" id="sRelay" ${store.get("holo.relayOnly", false) ? "checked" : ""}> Esconder meu IP nas calls (só funciona se o servidor tiver TURN)</label>
         <label class="field">Supressão de ruído (ventilador, chiado, teclado)<select id="sNr"><option value="ia">Forte: IA (RNNoise), recomendado</option><option value="nav">Leve: a do navegador</option><option value="off">Desligada</option></select></label>
         <label class="check"><input type="checkbox" id="sGate" ${window.HoloCalls.audioOpts().gate ? "checked" : ""}> Silêncio entre as falas (fecha o microfone quando você não está falando)</label>
-        <div class="row"><button class="btn sm" id="sMicTest">🎙 TESTAR MEU MICROFONE</button><span class="mute small" id="sMicMsg">grava 5 s e toca como fica sem e com o supressor</span></div><div id="sMicOut"></div>
+        <div class="row"><button class="btn sm" id="sMicTest">🎙 Testar meu microfone</button><span class="mute small" id="sMicMsg">grava 5 s e toca como fica sem e com o supressor</span></div><div id="sMicOut"></div>
         <label class="check"><input type="checkbox" id="sEc" ${store.get("holo.audioOpts", {}).ec !== false ? "checked" : ""}> Cancelamento de eco (para quem usa caixa de som)</label>
         <label class="check"><input type="checkbox" id="sAgc" ${store.get("holo.audioOpts", {}).agc !== false ? "checked" : ""}> Ajuste automático do volume do microfone</label>
         <label class="check"><input type="checkbox" id="sPtt" ${store.get("holo.ptt", false) ? "checked" : ""}> Apertar para falar: o microfone só abre enquanto a tecla está apertada</label>
         <div class="row"><span class="mute">Tecla:</span><button class="btn sm" id="sPttKey">${esc(store.get("holo.pttKey", "F9"))}</button><span class="mute small">clique e aperte a tecla que quiser</span></div>
         <p class="mute small">As opções de áudio valem a partir da próxima call.</p></section>
-      ${MODULE ? `<section class="set-card"><h3>Servidor</h3><div class="row"><input id="sSrv" value="${esc(SERVER)}" spellcheck="false"><button class="btn" id="sSrvGo">TROCAR</button></div></section>` : ""}`;
+      ${MODULE ? `<section class="set-card"><h3>Servidor</h3><div class="row"><input id="sSrv" value="${esc(SERVER)}" spellcheck="false"><button class="btn" id="sSrvGo">Trocar</button></div></section>` : ""}`;
     $("#sCalls", body).value = S.settings.calls;
     $("#sSound", body).onchange = (e) => { S.settings.sound = e.target.checked; saveSettings(); };
     $("#sNotif", body).onchange = async (e) => { if (e.target.checked && window.Notification && Notification.permission !== "granted") { const p = await Notification.requestPermission(); if (p !== "granted") { e.target.checked = false; return toast("O navegador não permitiu notificações", "err"); } } S.settings.notify = e.target.checked; saveSettings(); };
     $("#sCalls", body).onchange = (e) => { S.settings.calls = e.target.value; saveSettings(); };
     $("#sTyping", body).onchange = (e) => { S.settings.typing = e.target.checked; saveSettings(); };
     const sp = $("#sPush", body);
-    if (sp) sp.onchange = async (e) => { const on = e.target.checked; sp.disabled = true; try { await pushSet(on); toast(on ? "Pronto: este aparelho avisa as mensagens privadas" : "Avisos com o Holo fechado desligados", "ok"); } catch (err) { e.target.checked = !on; toast(err.message || "não deu para ligar os avisos", "err"); } finally { sp.disabled = false; } };
+    if (sp) sp.onchange = async (e) => { const on = e.target.checked; sp.disabled = true; try { await pushSet(on); toast(on ? "Pronto: este aparelho avisa as mensagens privadas" : "Avisos com a Fogueira fechada desligados", "ok"); } catch (err) { e.target.checked = !on; toast(err.message || "não deu para ligar os avisos", "err"); } finally { sp.disabled = false; } };
     $("#sRelay", body).onchange = (e) => store.set("holo.relayOnly", e.target.checked);
     $("#sNr", body).value = window.HoloCalls.audioOpts().nr;
     const ao = () => { store.set("holo.audioOpts", { nr: $("#sNr", body).value, gate: $("#sGate", body).checked, ec: $("#sEc", body).checked, agc: $("#sAgc", body).checked }); const c = calls.active(); if (c && c.chain) c.chain.set({ gate: $("#sGate", body).checked }); };
@@ -2588,8 +2590,8 @@
     const ago = (t) => { const d = Math.floor(Date.now() / 1000) - t; return d < 120 ? "agora" : d < 3600 ? `há ${Math.floor(d / 60)} min` : d < 86400 ? `há ${Math.floor(d / 3600)} h` : `há ${Math.floor(d / 86400)} dias`; };
     body.innerHTML = `<section class="set-card"><h3>Aparelhos com a sua conta</h3>
       <p class="mute">Onde a conta entrou (últimos 20). Desconectar faz o aparelho esquecer a chave: para voltar, precisa de nick e senha.</p>
-      <div class="dev-list">${rr.list.map((d) => `<div class="dev-row"><span class="ficon">${/Central/.test(d.dev) ? "🖥" : /Android|iPhone/.test(d.dev) ? "📱" : "💻"}</span><div class="grow"><b>${esc(d.dev)}</b>${d.me ? ' <span class="gtag" style="--c:#19e6a4">ESTE APARELHO</span>' : ""}<small class="mute">${d.online ? '<i class="pdot pr-on"></i> online agora' : "visto " + ago(d.seen)} · Holo ${esc(d.cv || "?")}</small></div>${d.me ? "" : `<button class="btn sm danger" data-rv="${esc(d.id)}">DESCONECTAR</button>`}</div>`).join("") || '<p class="mute small">Nenhum aparelho registrado ainda.</p>'}</div>
-      ${rr.list.filter((d) => !d.me).length ? '<div class="row"><button class="btn danger" id="rvAll">DESCONECTAR TODOS OS OUTROS</button></div>' : ""}
+      <div class="dev-list">${rr.list.map((d) => `<div class="dev-row"><span class="ficon">${/Central/.test(d.dev) ? "🖥" : /Android|iPhone/.test(d.dev) ? "📱" : "💻"}</span><div class="grow"><b>${esc(d.dev)}</b>${d.me ? ' <span class="gtag" style="--c:#19e6a4">Este aparelho</span>' : ""}<small class="mute">${d.online ? '<i class="pdot pr-on"></i> online agora' : "visto " + ago(d.seen)} · Fogueira ${esc(d.cv || "?")}</small></div>${d.me ? "" : `<button class="btn sm danger" data-rv="${esc(d.id)}">Desconectar</button>`}</div>`).join("") || '<p class="mute small">Nenhum aparelho registrado ainda.</p>'}</div>
+      ${rr.list.filter((d) => !d.me).length ? '<div class="row"><button class="btn danger" id="rvAll">Desconectar todos os outros</button></div>' : ""}
       <p class="mute small">Perdeu um aparelho ou acha que alguém pegou a sua chave? Desconecte e, para ficar 100% seguro, use "Esqueci a senha" para criar uma senha nova: a conta ganha uma chave nova e a antiga deixa de valer.</p></section>`;
     body.querySelectorAll("[data-rv]").forEach((b) => b.onclick = async () => { if (!confirm("Desconectar esse aparelho?")) return; await ask({ op: "device_revoke", id: b.dataset.rv }, "devices_done"); toast("Aparelho desconectado", "ok"); settingsDevices(body); });
     const ra = $("#rvAll", body); if (ra) ra.onclick = async () => { if (!confirm("Desconectar todos os outros aparelhos?")) return; const x = await ask({ op: "device_revoke", others: true }, "devices_done"); toast(`${x.n || 0} aparelho(s) desconectado(s)`, "ok"); settingsDevices(body); };
@@ -2601,28 +2603,28 @@
   }
   function settingsPrivacy(body) {
     body.innerHTML = `<section class="set-card"><h3>Sair da conta</h3><p class="mute">Apaga a chave, as salas salvas e as conversas deste aparelho. Para voltar, entre com nick e senha.</p>
-        <div class="row"><button class="btn" id="sLogout">SAIR DA CONTA</button></div></section>
+        <div class="row"><button class="btn" id="sLogout">Sair da conta</button></div></section>
       <section class="set-card"><h3>Cópia das privadas entre aparelhos</h3>
         <label class="check"><input type="checkbox" id="sSync" ${S.settings.sync ? "checked" : ""}> Guardar uma cópia cifrada das conversas privadas no servidor, para elas aparecerem nos seus outros aparelhos</label>
         <p class="mute small">A cópia é cifrada com a chave da sua conta: o servidor não lê. Ligue nos dois aparelhos. Mensagens com autodestruição não entram.</p>
-        <div class="row"><button class="btn sm" id="sSyncNow">COPIAR AGORA</button><button class="btn sm ghost" id="sSyncDel">APAGAR A CÓPIA DO SERVIDOR</button></div></section>
+        <div class="row"><button class="btn sm" id="sSyncNow">Copiar agora</button><button class="btn sm ghost" id="sSyncDel">Apagar a cópia do servidor</button></div></section>
       <section class="set-card"><h3>🔒 Trava com PIN</h3>
         ${store.get("holo.lock", null) ? `<p>Ligada. A chave deste aparelho fica cifrada com o PIN.</p>
           <label class="field">Travar de novo depois de ficar em segundo plano por<select id="lkMins"><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="60">1 hora</option></select></label>
-          <div class="row">${bioOk() ? `<button class="btn" id="lkBio">${(store.get("holo.lock", {}) || {}).bio ? "DIGITAL / WINDOWS HELLO LIGADO ✔" : "USAR DIGITAL / WINDOWS HELLO"}</button>` : ""}<button class="btn ghost" id="lkOff">DESLIGAR A TRAVA</button></div>`
-          : `<p class="mute">Pede um PIN para abrir o Holo neste aparelho. A chave guardada fica cifrada com ele: quem pegar o aparelho (ou copiar os dados do navegador) não entra sem o PIN. 10 erros apagam a chave daqui.</p>
-          <div class="row"><input id="lkPin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN (4 a 12 números)"><button class="btn primary" id="lkOn">LIGAR</button></div>`}</section>
+          <div class="row">${bioOk() ? `<button class="btn" id="lkBio">${(store.get("holo.lock", {}) || {}).bio ? "DIGITAL / WINDOWS HELLO LIGADO ✔" : "USAR DIGITAL / WINDOWS HELLO"}</button>` : ""}<button class="btn ghost" id="lkOff">Desligar a trava</button></div>`
+          : `<p class="mute">Pede um PIN para abrir a Fogueira neste aparelho. A chave guardada fica cifrada com ele: quem pegar o aparelho (ou copiar os dados do navegador) não entra sem o PIN. 10 erros apagam a chave daqui.</p>
+          <div class="row"><input id="lkPin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN (4 a 12 números)"><button class="btn primary" id="lkOn">Ligar</button></div>`}</section>
       <section class="set-card"><h3>Confirmação de leitura</h3><label class="check"><input type="checkbox" id="sRead" ${S.settings.receipts ? "checked" : ""}> Avisar quando eu ler uma mensagem privada ("lida")</label></section>
-      <section class="set-card"><h3>Bloqueados</h3><div id="blkList">${(S.blockedList || [...S.blocked]).map((n) => `<div class="row"><b class="grow">${esc(n)}</b><button class="btn sm" data-unb="${esc(n)}">DESBLOQUEAR</button></div>`).join("") || '<p class="mute small">Ninguém bloqueado. Para bloquear, abra o perfil da pessoa.</p>'}</div></section>
+      <section class="set-card"><h3>Bloqueados</h3><div id="blkList">${(S.blockedList || [...S.blocked]).map((n) => `<div class="row"><b class="grow">${esc(n)}</b><button class="btn sm" data-unb="${esc(n)}">Desbloquear</button></div>`).join("") || '<p class="mute small">Ninguém bloqueado. Para bloquear, abra o perfil da pessoa.</p>'}</div></section>
       <section class="set-card"><h3>Pânico</h3><p class="mute">Sai da call e de todas as salas e apaga as conversas e salas salvas neste aparelho, sem sair da conta. Atalho: <code>Ctrl+Shift+X</code>.</p>
-        <div class="row"><button class="btn danger" id="sPanic">PÂNICO</button></div></section>
-      <p class="mute small">ARASAKA HOLO ${VERSION}</p>`;
+        <div class="row"><button class="btn danger" id="sPanic">Pânico</button></div></section>
+      <p class="mute small">Fogueira ${VERSION}</p>`;
     $("#sLogout", body).onclick = () => logout();
     $("#sSync", body).onchange = async (e) => { S.settings.sync = e.target.checked; saveSettings(); if (S.settings.sync) { await syncPull(); await syncPush(); toast("Cópia ligada", "ok"); } };
     $("#sSyncNow", body).onclick = async () => { if (!S.settings.sync) return toast("Ligue a cópia primeiro", "err"); await syncPull(); await syncPush(); toast("Conversas copiadas", "ok"); };
     $("#sSyncDel", body).onclick = async () => { if (!confirm("Apagar a cópia das privadas guardada no servidor?")) return; await transport({ op: "sync_put", token: S.net.token, clear: true }); S.settings.sync = false; saveSettings(); toast("Cópia apagada do servidor", "ok"); settingsPrivacy(body); };
     const lkOn = $("#lkOn", body);
-    if (lkOn) lkOn.onclick = async () => { const pin = $("#lkPin", body).value.trim(); if (!/^\d{4,12}$/.test(pin)) return toast("O PIN precisa ter de 4 a 12 números", "err"); await lockSet(pin); toast("Trava ligada: da próxima vez, o Holo pede o PIN", "ok"); settingsPrivacy(body); };
+    if (lkOn) lkOn.onclick = async () => { const pin = $("#lkPin", body).value.trim(); if (!/^\d{4,12}$/.test(pin)) return toast("O PIN precisa ter de 4 a 12 números", "err"); await lockSet(pin); toast("Trava ligada: da próxima vez, a Fogueira pede o PIN", "ok"); settingsPrivacy(body); };
     const lkOff = $("#lkOff", body); if (lkOff) lkOff.onclick = () => { if (!confirm("Desligar a trava? A chave volta a ficar guardada sem PIN neste aparelho.")) return; lockOff(); toast("Trava desligada", "ok"); settingsPrivacy(body); };
     const lkM = $("#lkMins", body); if (lkM) { lkM.value = String((store.get("holo.lock", {}) || {}).mins || 5); lkM.onchange = () => { const L = store.get("holo.lock", null); if (L) { L.mins = +lkM.value; store.set("holo.lock", L); } }; }
     const lkB = $("#lkBio", body); if (lkB) lkB.onclick = async () => { try { await bioEnroll(); toast("Pronto: dá para desbloquear com a digital / Windows Hello", "ok"); settingsPrivacy(body); } catch (e) { toast(e.message || "não deu", "err"); } };
@@ -2649,7 +2651,7 @@
     let nick = nick0 || "";
     const step1 = () => modal(`<h2>Esqueci a senha</h2><p class="mute">Enviamos um código para o e-mail confirmado da conta.</p>
       <label class="field">Nick<input id="rn" value="${esc(nick)}" spellcheck="false" autocapitalize="off"></label><div class="err" id="re" hidden></div>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">ENVIAR CÓDIGO</button></div>`, (box, close) => {
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Enviar código</button></div>`, (box, close) => {
       $("#go", box).onclick = async () => {
         nick = $("#rn", box).value.trim();
         if (!nick) return;
@@ -2663,7 +2665,7 @@
       <label class="field">Nova senha<input id="rp1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="rp2" type="password" autocomplete="new-password"></label>
       <label class="field" id="roBox" hidden>Código de duas etapas<input id="ro" inputmode="numeric" maxlength="12" placeholder="6 dígitos do app (ou um código reserva)"></label>
       <p class="mute small">Ao recuperar, a conta ganha uma <b>chave de conversa nova</b>. O nick, as salas e os contatos continuam, mas as mensagens privadas antigas guardadas cifradas deixam de abrir, e os seus contatos veem o aviso de que você recuperou a conta.</p>
-      <div class="err" id="re" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">RECUPERAR</button></div>`, (box, close) => {
+      <div class="err" id="re" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Recuperar</button></div>`, (box, close) => {
       const er = (t) => { $("#re", box).textContent = t; $("#re", box).hidden = !t; };
       $("#go", box).onclick = async () => {
         const p1 = $("#rp1", box).value;
@@ -2690,7 +2692,7 @@
     modal(`<h2>E-mail da conta</h2><p class="mute">${current ? "Atual: <b>" + esc(current) + "</b>. " : ""}É por ele que você recupera a conta se esquecer a senha.</p>
       <label class="field">E-mail<input id="em" type="email" maxlength="120" autocomplete="email"></label>
       <div id="emCodeBox" hidden><label class="field">Código enviado<input id="emc" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label></div>
-      <div class="err" id="ee" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">ENVIAR CÓDIGO</button></div>`, (box, close) => {
+      <div class="err" id="ee" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Enviar código</button></div>`, (box, close) => {
       let sent = false;
       const er = (t) => { $("#ee", box).textContent = t; $("#ee", box).hidden = !t; };
       $("#go", box).onclick = async () => {
@@ -2698,7 +2700,7 @@
           if (!sent) {
             const r = await ask({ op: "email_set", email: $("#em", box).value.trim() }, "email_sent");
             if (r.op === "error") return er(r.msg);
-            sent = true; $("#emCodeBox", box).hidden = false; $("#emc", box).focus(); $("#go", box).textContent = "CONFIRMAR"; er(""); toast("Código enviado para " + r.email, "ok");
+            sent = true; $("#emCodeBox", box).hidden = false; $("#emc", box).focus(); $("#go", box).textContent = "Confirmar"; er(""); toast("Código enviado para " + r.email, "ok");
           } else {
             const r = await ask({ op: "email_verify", code: $("#emc", box).value.trim() }, "email_ok");
             if (r.op === "error") return er(r.msg);
@@ -2715,7 +2717,7 @@
       S.me = me;
       if (!me.email || !me.email_ok) {
         showBanner(`<span>${me.email ? `Confirme o seu e-mail (<b>${esc(me.email)}</b>) com o código que enviamos.` : "Cadastre um <b>e-mail</b> para recuperar a conta se esquecer a senha."}</span>` +
-          `${me.email && me.email_pending ? '<input id="bnCode" inputmode="numeric" maxlength="6" placeholder="código" style="width:110px"><button class="btn sm primary" id="bnOk">CONFIRMAR</button>' : ""}<button class="btn sm" id="bnMail">${me.email ? "TROCAR / REENVIAR" : "CADASTRAR E-MAIL"}</button>`);
+          `${me.email && me.email_pending ? '<input id="bnCode" inputmode="numeric" maxlength="6" placeholder="código" style="width:110px"><button class="btn sm primary" id="bnOk">Confirmar</button>' : ""}<button class="btn sm" id="bnMail">${me.email ? "TROCAR / REENVIAR" : "CADASTRAR E-MAIL"}</button>`);
         $("#bnMail").onclick = () => settingsDialog("conta");
         const ok = $("#bnOk");
         if (ok) ok.onclick = async () => { const r = await ask({ op: "email_verify", code: $("#bnCode").value.trim() }, "email_ok"); if (r.op === "error") return toast(r.msg, "err"); $("#banner").hidden = true; toast("E-mail confirmado", "ok"); };
@@ -2727,7 +2729,7 @@
     const me = await ask({ op: "me" }, "me").catch(() => S.me || {});
     if (me.totp) {
       return modal(`<h2>Desligar as duas etapas</h2><label class="field">Senha<input id="tp" type="password" autocomplete="current-password"></label><label class="field">Código do app (ou reserva)<input id="to" inputmode="numeric" maxlength="12"></label>
-        <div class="err" id="te" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn danger" id="go">DESLIGAR</button></div>`, (box, close) => {
+        <div class="err" id="te" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn danger" id="go">Desligar</button></div>`, (box, close) => {
         $("#go", box).onclick = async () => {
           working($("#go", box), true); await idle();
           try {
@@ -2746,15 +2748,15 @@
     modal(`<h2>Verificação em duas etapas</h2><p class="mute">1. No celular, abra um app autenticador (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...) e leia o QR code.</p>
       <div class="qr">${qr}</div><p class="mute small">Sem câmera? Digite a chave no app: <code class="sel">${esc(st.secret.match(/.{1,4}/g).join(" "))}</code></p>
       <label class="field">2. Digite o código de 6 dígitos que o app mostra<input id="tc" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
-      <div class="err" id="te" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">LIGAR</button></div>`, (box, close) => {
+      <div class="err" id="te" hidden></div><div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Ligar</button></div>`, (box, close) => {
       $("#go", box).onclick = async () => {
         const r = await ask({ op: "totp_enable", code: $("#tc", box).value.trim() }, "totp_on");
         if (r.op === "error") { $("#te", box).textContent = r.msg; $("#te", box).hidden = false; return; }
         close();
         modal(`<h2>Pronto: duas etapas ligadas</h2><p>Guarde estes <b>códigos reserva</b> num lugar seguro. Cada um vale uma vez, para entrar se você perder o celular:</p>
           <div class="backup">${r.backup.map((c) => `<code>${esc(c)}</code>`).join("")}</div>
-          <div class="row end"><button class="btn" id="cp">COPIAR</button><button class="btn" id="dl">BAIXAR .TXT</button><button class="btn primary" data-close>JÁ GUARDEI</button></div>`, (b2) => {
-          const txt = "ARASAKA HOLO - codigos reserva de " + S.id.nick + "\n\n" + r.backup.join("\n") + "\n\nCada codigo vale uma vez.\n";
+          <div class="row end"><button class="btn" id="cp">Copiar</button><button class="btn" id="dl">Baixar .txt</button><button class="btn primary" data-close>Já guardei</button></div>`, (b2) => {
+          const txt = "Fogueira - codigos reserva de " + S.id.nick + "\n\n" + r.backup.join("\n") + "\n\nCada codigo vale uma vez.\n";
           $("#cp", b2).onclick = () => navigator.clipboard.writeText(txt).then(() => toast("Copiados", "ok"));
           $("#dl", b2).onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = `holo-codigos-reserva-${S.id.nick}.txt`; document.body.appendChild(a); a.click(); a.remove(); };
         }, { sticky: true });
@@ -2808,8 +2810,8 @@
       try { imported = await importFlow(); if (imported) { $("#upNick").value = imported.nick; $("#upNick").readOnly = true; show("up"); toast(`Chave de ${imported.nick} carregada: agora use um convite e crie a senha`, "ok"); } }
       catch (e) { err(e.message); }
     };
-    $("#serverBtn").onclick = () => modal(`<h2>Servidor</h2><label class="field">Endereço<input id="sv" value="${esc(SERVER)}" spellcheck="false"></label><p class="mute small">A rede oficial é ${esc(DEFAULT_SERVER)}. Outro servidor precisa ser um servidor HOLO 2.</p>
-      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">USAR</button></div>`, (box) => {
+    $("#serverBtn").onclick = () => modal(`<h2>Servidor</h2><label class="field">Endereço<input id="sv" value="${esc(SERVER)}" spellcheck="false"></label><p class="mute small">A rede oficial é ${esc(DEFAULT_SERVER)}. Outro servidor precisa ser um servidor Fogueira 2.</p>
+      <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Usar</button></div>`, (box) => {
       $("#go", box).onclick = () => { let u = $("#sv", box).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); store.del("holo.id"); location.reload(); };
     });
     if (MODULE) legacyOffer((id) => { imported = id; $("#upNick").value = id.nick; $("#upNick").readOnly = true; show("up"); });
@@ -2852,7 +2854,7 @@
           if (location.hash.includes("convite=")) history.replaceState(null, "", location.pathname);
           const final = C.identityFromSeed(r.nick, id.seed);
           remember(final); start(final);
-          toast((r.admin ? "Conta criada. Você é administrador desta rede." : "Conta criada. Bem-vindo ao HOLO!") + (r.email_sent ? ` Enviamos um código para ${r.email}.` : ""), "ok");
+          toast((r.admin ? "Conta criada. Você é administrador desta rede." : "Conta criada. Bem-vindo à Fogueira!") + (r.email_sent ? ` Enviamos um código para ${r.email}.` : ""), "ok");
         }
       } catch (x) { err(x.message); working(btn, false); }
     };
@@ -2864,16 +2866,16 @@
       if (!r.ok || !r.data) return;
       const old = JSON.parse(r.data);
       const b = $("#legacyBtn");
-      b.textContent = `Criar a conta com o meu nick do Holo antigo: ${old.nick}`; b.hidden = false;
+      b.textContent = `Criar a conta com o meu nick da Fogueira antiga: ${old.nick}`; b.hidden = false;
       b.onclick = async () => { try { const id = await importFlow(r.data); if (id) use(id); } catch (e) { toast(e.message, "err"); } };
     } catch {}
   }
-  // site: botão de download da Arasaka Central com o arquivo certo para o sistema
+  // site: botão de download da Central com o arquivo certo para o sistema
   async function centralDownload() {
     const os = /Windows/i.test(navigator.userAgent) ? "win" : /Linux|X11/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent) ? "linux" : /Mac/i.test(navigator.userAgent) ? "mac" : /Android|iPhone|iPad/i.test(navigator.userAgent) ? "phone" : "other";
     const main = $("#dlMain"), info = $("#dlInfo");
-    if (os === "phone") { main.textContent = "A Central é para PC"; info.innerHTML = "No celular, use o Holo direto aqui pelo navegador. A Arasaka Central roda no Windows e no Linux."; }
-    if (os === "mac") info.innerHTML = "Ainda não há versão para macOS: use o Holo aqui pelo navegador.";
+    if (os === "phone") { main.textContent = "A Central é para PC"; info.innerHTML = "No celular, use a Fogueira direto aqui pelo navegador. A Central roda no Windows e no Linux."; }
+    if (os === "mac") info.innerHTML = "Ainda não há versão para macOS: use a Fogueira aqui pelo navegador.";
     try {
       const r = await fetch("https://api.github.com/repos/Ruiso-Outside/ArasakaCentral/releases/latest", { headers: { accept: "application/vnd.github+json" }, credentials: "omit", referrerPolicy: "no-referrer" });
       if (!r.ok) return;
@@ -2881,9 +2883,9 @@
       const asset = (re) => (rel.assets || []).find((a) => re.test(a.name));
       const win = asset(/win-x64\.zip$/i), lin = asset(/linux-x64\.tar\.gz$/i);
       const ver = String(rel.tag_name || "").replace(/^v/, "");
-      if (os === "win" && win) { main.href = win.browser_download_url; main.textContent = `BAIXAR PARA WINDOWS · ${ver}`; info.innerHTML = `${(win.size / 1048576).toFixed(0)} MB · extraia o .zip e abra <b>Arasaka Central</b>. Depois, em Explorar, instale o <b>Holo</b>.`; }
-      else if (os === "linux" && lin) { main.href = lin.browser_download_url; main.textContent = `BAIXAR PARA LINUX · ${ver}`; info.innerHTML = `${(lin.size / 1048576).toFixed(0)} MB · extraia e rode <code>./install.sh</code>. Depois, em Explorar, instale o <b>Holo</b>.`; }
-      else if (ver && os !== "phone") main.textContent = `BAIXAR A CENTRAL · ${ver}`;
+      if (os === "win" && win) { main.href = win.browser_download_url; main.textContent = `Baixar para Windows · ${ver}`; info.innerHTML = `${(win.size / 1048576).toFixed(0)} MB · extraia o .zip e abra <b>Central</b>. Depois, em Explorar, instale o <b>Fogueira</b>.`; }
+      else if (os === "linux" && lin) { main.href = lin.browser_download_url; main.textContent = `Baixar para Linux · ${ver}`; info.innerHTML = `${(lin.size / 1048576).toFixed(0)} MB · extraia e rode <code>./install.sh</code>. Depois, em Explorar, instale o <b>Fogueira</b>.`; }
+      else if (ver && os !== "phone") main.textContent = `Baixar a Central · ${ver}`;
     } catch {}
   }
 
@@ -2903,7 +2905,7 @@
         if (state === "refused" && info.code === "old_client") mustUpdate();
         else if (state === "refused" && info.code === "revoked") { store.del("holo.did"); store.set("holo.notice", "Este aparelho foi desconectado da conta. Entre de novo com nick e senha."); logout(); }
         else if (state === "refused") {
-          b.className = "banner"; b.innerHTML = `<span>${esc(info.text)}</span><button class="btn sm" id="bnOut">${info.code === "key_changed" ? "ENTRAR DE NOVO" : "SAIR"}</button>`;
+          b.className = "banner"; b.innerHTML = `<span>${esc(info.text)}</span><button class="btn sm" id="bnOut">${info.code === "key_changed" ? "Entrar de novo" : "SAIR"}</button>`;
           b.hidden = false; $("#bnOut").onclick = () => logout();
         } else if (state === "offline") { $("#meState").textContent = "sem conexão: " + (info && info.text || ""); }
         else if (state === "login" && info) toast(info.text);
@@ -3040,7 +3042,7 @@
   }
 
   // ------------------------------------------------------------------ atualização obrigatória
-  // O servidor diz a versão mínima do app (min_client). Abaixo dela, o Holo para e só sobra atualizar:
+  // O servidor diz a versão mínima do app (min_client). Abaixo dela, a Fogueira para e só sobra atualizar:
   // assim um bug corrigido não continua rodando em quem não atualizou.
   function mustUpdate() {
     if ($("#mustUpdate")) return;
@@ -3048,10 +3050,10 @@
     try { if (calls.active()) calls.hangup(); } catch {}
     const d = document.createElement("div");
     d.id = "mustUpdate"; d.className = "must-update"; d.setAttribute("role", "alertdialog"); d.setAttribute("aria-modal", "true");
-    d.innerHTML = `<div class="mu-box"><h2>ATUALIZAÇÃO OBRIGATÓRIA</h2>
-      <p>Saiu uma versão nova do Holo e esta (${esc(VERSION)}) ficou desatualizada. Para evitar erros que já foram corrigidos, ela não conecta mais.</p>
-      ${MODULE ? `<p>Na <b>Arasaka Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> no Arasaka Holo. Depois, abra o Holo de novo.</p><button class="btn" id="muGo">JÁ ATUALIZEI</button>`
-        : `<button class="btn" id="muGo">ATUALIZAR AGORA</button>`}</div>`;
+    d.innerHTML = `<div class="mu-box"><h2>Atualização obrigatória</h2>
+      <p>Saiu uma versão nova da Fogueira e esta (${esc(VERSION)}) ficou desatualizada. Para evitar erros que já foram corrigidos, ela não conecta mais.</p>
+      ${MODULE ? `<p>Na <b>Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> na Fogueira. Depois, abra a Fogueira de novo.</p><button class="btn" id="muGo">Já atualizei</button>`
+        : `<button class="btn" id="muGo">Atualizar agora</button>`}</div>`;
     document.body.appendChild(d);
     $("#muGo").onclick = () => location.reload();
     $("#muGo").focus();
@@ -3079,7 +3081,7 @@
     gate();
     checkUpdate();
     setInterval(() => { if (!document.hidden) checkUpdate(); }, 10 * 60000);
-  }).catch((e) => { document.body.innerHTML = `<p style="color:#ff5560;padding:24px;font-family:sans-serif">O HOLO não conseguiu abrir a criptografia neste navegador: ${esc(e && e.message || e)}</p>`; });
+  }).catch((e) => { document.body.innerHTML = `<p style="color:#ff5560;padding:24px;font-family:sans-serif">A Fogueira não conseguiu abrir a criptografia neste navegador: ${esc(e && e.message || e)}</p>`; });
   S.calls = calls; S.api = { openDm, joinRoom, send, versionCheck };
   window.__holo = S; // só para depuração e testes (tests/call_test.js)
 })();

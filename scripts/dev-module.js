@@ -1,6 +1,6 @@
-// Roda o Holo como módulo da Central, mas no navegador: o motor (module/backend.js) roda aqui com um ctx de mentira
+// Roda a Fogueira como módulo da Central, mas no navegador: o motor (module/backend.js) roda aqui com um ctx de mentira
 // e a tela (web/) recebe um window.piphin que fala com ele por HTTP. Serve para testar o caminho do módulo
-// (requisições pelo motor, nick do Holo antigo, escolha da tela) sem instalar nada na Central.
+// (requisições pelo motor, nick da Fogueira antiga, escolha da tela) sem instalar nada na Central.
 //   node scripts/dev-module.js [porta=5188]     ARASAKA_HOLO_HOME=<pasta com um identity.key de teste>
 const fs = require("fs");
 const path = require("path");
@@ -41,4 +41,4 @@ http.createServer(async (req, res) => {
   let buf = fs.readFileSync(file);
   if (file.endsWith("index.html")) buf = Buffer.from(String(buf).replace('<script src="vendor/sodium.js">', '<script src="/__bridge.js"></script><script src="vendor/sodium.js">'));
   res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" }); res.end(buf);
-}).listen(PORT, "127.0.0.1", () => console.log(`Holo como módulo (teste): http://127.0.0.1:${PORT}/`));
+}).listen(PORT, "127.0.0.1", () => console.log(`Fogueira como módulo (teste): http://127.0.0.1:${PORT}/`));

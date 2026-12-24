@@ -9,7 +9,7 @@ if (!src) throw new Error("informe a pasta dos pacotes extraídos");
 const core = fs.readFileSync(path.join(src, "x-libsodium-sumo-0.8.4", "package", "dist", "modules-sumo", "libsodium-sumo.js"), "utf8");
 const wrap = fs.readFileSync(path.join(src, "x-libsodium-wrappers-sumo-0.8.4", "package", "dist", "modules-sumo", "libsodium-wrappers.js"), "utf8");
 const out = `/* libsodium.js 0.8.4 (sumo) - ISC License - https://github.com/jedisct1/libsodium.js
- * Empacotado como script comum para o ARASAKA HOLO (scripts/vendor-sodium.js). Expõe window.sodium. */
+ * Empacotado como script comum para a FOGUEIRA (scripts/vendor-sodium.js). Expõe window.sodium. */
 (function () {
   var core = { exports: {} }, wrap = { exports: {} };
   var nodeReq = typeof require === "function" ? require : null; // só nos testes em Node

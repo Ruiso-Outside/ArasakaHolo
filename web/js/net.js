@@ -1,8 +1,8 @@
-/* ARASAKA HOLO // conexão com o servidor (HTTP + long polling, o mesmo protocolo do relay PHP).
+/* Fogueira // conexão com o servidor (HTTP + long polling, o mesmo protocolo do relay PHP).
  *
  * transport(data, timeoutMs) -> Promise<resposta JSON>
  *   - no site: fetch para o próprio endereço do site
- *   - na Arasaka Central: o motor do módulo faz a requisição (piphin.invoke("post", ...))
+ *   - na Central: o motor do módulo faz a requisição (piphin.invoke("post", ...))
  * Reconecta sozinho, entra de novo nas salas e reenvia o que não foi.
  */
 (function (root) {
@@ -19,7 +19,7 @@
       try {
         const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data), signal: ctl.signal, cache: "no-store", credentials: "omit" });
         const text = await r.text();
-        try { return JSON.parse(text); } catch { throw new Error(r.ok ? "o endereço não é um servidor HOLO" : `o servidor respondeu ${r.status}`); }
+        try { return JSON.parse(text); } catch { throw new Error(r.ok ? "o endereço não é um servidor Fogueira" : `o servidor respondeu ${r.status}`); }
       } catch (e) {
         if (e.name === "AbortError") throw new Error("o servidor demorou demais para responder");
         if (e instanceof TypeError) throw new Error("sem conexão com o servidor");
@@ -57,10 +57,10 @@
     async login() {
       const hello = await this.transport({ op: "hello" });
       if (!hello || hello.op === "error") throw new Error((hello && hello.msg) || "resposta inválida do servidor");
-      if (hello.op !== "hello" || hello.auth !== 2) throw new Error("este servidor é de uma versão antiga do HOLO");
+      if (hello.op !== "hello" || hello.auth !== 2) throw new Error("este servidor é de uma versão antiga da Fogueira");
       const bits = +hello.pow;
       if (!(bits >= 0 && bits <= 24)) throw new Error("o servidor pediu uma prova de trabalho fora do normal");
-      if (hello.min_client && verLess(this.version, hello.min_client) && !(hello.min_at && hello.now < hello.min_at)) { const e = new Error("Saiu uma versão nova do Holo e esta ficou desatualizada. Atualize para continuar."); e.code = "old_client"; throw e; }
+      if (hello.min_client && verLess(this.version, hello.min_client) && !(hello.min_at && hello.now < hello.min_at)) { const e = new Error("Saiu uma versão nova da Fogueira e esta ficou desatualizada. Atualize para continuar."); e.code = "old_client"; throw e; }
       const id = this.identity;
       const auth = (pow) => ({ op: "auth", v: 2, cv: this.version, did: this.did || "", dev: this.dev || "", challenge: hello.challenge, nick: id.nick, pk: id.pkB64, pow, sig: C().authSignature(id, hello.challenge, this.host), avatar: this.profile.a | 0, color: this.profile.c || "" });
       let r;

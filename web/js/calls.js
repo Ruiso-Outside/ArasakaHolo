@@ -1,7 +1,7 @@
-/* ARASAKA HOLO // calls de voz e compartilhamento de tela (WebRTC do navegador, par a par).
+/* Fogueira // calls de voz e compartilhamento de tela (WebRTC do navegador, par a par).
  *
  * O áudio e a tela vão direto entre os participantes, cifrados por DTLS-SRTP. A oferta e a resposta (com a impressão
- * digital DTLS) viajam dentro de mensagens diretas cifradas e assinadas do HOLO: o servidor não consegue entrar no meio.
+ * digital DTLS) viajam dentro de mensagens diretas cifradas e assinadas da Fogueira: o servidor não consegue entrar no meio.
  * Em sala, cada par de participantes tem a própria conexão (malha, até 6 pessoas). Nada é gravado.
  *
  * Sinais (campo "d" das mensagens, sempre "live": o servidor não guarda):

@@ -1,4 +1,4 @@
-// Gera dist/piphin-module-holo-<versão>.zip: o Holo como módulo da Arasaka Central (Explorar > Arasaka Holo).
+// Gera dist/piphin-module-holo-<versão>.zip: a Fogueira como módulo da Central (Explorar > Fogueira).
 // A versão vem de VERSION em web/js/app.js. O pacote da hospedagem (servidor + site) é gerado no repositório privado do servidor.
 const fs = require("fs");
 const path = require("path");
