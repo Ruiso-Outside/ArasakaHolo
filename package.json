@@ -1,7 +1,7 @@
 {
   "name": "arasaka-holo",
   "private": true,
-  "description": "FOGUEIRA: chat em salas (site + módulo da Central), cifrado de ponta a ponta",
+  "description": "Salas: chat em salas (site + módulo da Central), cifrado de ponta a ponta",
   "scripts": {
     "dev:module": "node scripts/dev-module.js",
     "build": "node scripts/build.js"

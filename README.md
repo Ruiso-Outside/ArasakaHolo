@@ -1,4 +1,4 @@
-# FOGUEIRA
+# Salas
 
 Chat em **salas abertas a quem chegar**. Tem:
 - salas públicas na lista e salas com senha;
@@ -12,13 +12,13 @@ Funciona em dois lugares, com a mesma tela:
 | Onde | Como |
 |---|---|
 | **No navegador** | `https://piphin.online/`, no PC ou no celular |
-| **Na Central** | Explorar › **Fogueira**. O site também tem o botão para baixar a Central |
+| **Na Central** | Explorar › **Salas**. O site também tem o botão para baixar a Central |
 
 > **O app antigo (1.x, em Python) foi descontinuado.** Desde a versão 2.5.1 o servidor recusa o login dele, e os
 > instaladores (`install.bat`, `install.ps1`, `install.sh`) saíram deste repositório. Quem ainda tem o app antigo vê a
-> mensagem "A Fogueira antiga foi desativado" e pode desinstalá-lo (apagar a pasta onde ele foi instalado).
-> **Para manter o nick:** peça um convite, abra o site ou o módulo e, em CRIAR CONTA, use **"Tenho a Fogueira antiga ou um
-> backup da chave"** (na Central, o botão "Criar a conta com o meu nick da Fogueira antiga" já acha a chave do PC).
+> mensagem "O Salas antigo foi desativado" e pode desinstalá-lo (apagar a pasta onde ele foi instalado).
+> **Para manter o nick:** peça um convite, abra o site ou o módulo e, em CRIAR CONTA, use **"Tenho o Salas antigo ou um
+> backup da chave"** (na Central, o botão "Criar a conta com o meu nick do Salas antigo" já acha a chave do PC).
 
 ## Como funciona
 
@@ -77,22 +77,22 @@ Funciona em dois lugares, com a mesma tela:
 - **Aparelhos:** Configurações › Aparelhos mostra onde a conta entrou e desconecta um aparelho (ele esquece a chave).
 - **Cópia das privadas entre aparelhos:** Configurações › Privacidade. Fica no servidor cifrada com a chave da conta.
 - **Bloquear:** no perfil da pessoa. Não chegam privadas, calls nem pedidos dela; nas salas, as mensagens dela ficam escondidas.
-- **Temas:** Configurações › Aparência (Fogueira, Luar, Mata, alto contraste).
+- **Temas:** Configurações › Aparência (Salas, Luar, Mata, alto contraste).
 - **Emojis da sala:** ⚙ da sala › Emojis (dono). Use `:nome:` ou o 😀. Nome e imagem vão cifrados com a chave da sala.
 - **GIFs:** a chave do GIPHY pode ser colada em Administração › GIFs (sem mexer em arquivo).
 - **Sigilo futuro nas privadas:** cada conta tem uma chave que troca toda semana (as 3 últimas valem). Quem roubar a chave da conta depois não lê as privadas antigas. O topo da privada mostra 🔒 sigilo futuro. (Nas salas não dá: a chave vem do nome e da senha da sala.)
-- **Verificar contato:** na privada, "verificar" mostra um QR code e os números das duas chaves. Lido com a câmera do celular da outra pessoa, a Fogueira dela confere sozinho e marca ✔.
+- **Verificar contato:** na privada, "verificar" mostra um QR code e os números das duas chaves. Lido com a câmera do celular da outra pessoa, o Salas dela confere sozinho e marca ✔.
 - **Trava com PIN:** Configurações › Privacidade. A chave guardada fica cifrada com o PIN; 10 erros apagam a chave do aparelho. Digital/Windows Hello onde o aparelho deixa (precisa da extensão PRF).
 - **App instalável:** ícones, abre sem internet (a tela fica guardada; mensagens nunca), atalhos "Nova mensagem privada" e "Salas públicas".
 - **Celular:** arrastar a mensagem para a direita responde; toques maiores; o teclado não cobre o campo.
 - **Cargos:** fixar, mandar arquivos/áudios, criar enquetes e ignorar o modo lento viraram permissões de cargo. A sala pode restringir arquivos e enquetes a quem tem o cargo.
 - **Modo lento:** por canal (5 s a 15 min). Reações, votos e edições não contam.
 - **Denunciar:** ⚑ na mensagem. A moderação da sala é avisada e vê em ⚙ › Denúncias (cópia cifrada com a chave da sala).
-- **Eventos:** 📅 no menu do 😀: data, hora, quem vai, e lembrete 15 min antes (com a Fogueira aberta).
+- **Eventos:** 📅 no menu do 😀: data, hora, quem vai, e lembrete 15 min antes (com o Salas aberto).
 - **Pastas de salas:** ⚙ da sala › Pasta (só no aparelho).
 - **Prévia de links:** na Central, o próprio PC de quem envia busca título e imagem; o servidor não vê o link.
 - **Rascunho por conversa, formatação** (`**negrito**`, `*itálico*`, `~~riscado~~`, `` `código` ``, ```` ```bloco``` ````, `||spoiler||`) **e galeria** (setas entre as imagens da conversa).
-- **Aviso no celular/PC com a Fogueira fechada:** em Configurações › Avisos (só no site). Chega "mensagem privada nova", sem o texto. No iPhone, adicione o site à Tela de Início primeiro.
+- **Aviso no celular/PC com o Salas fechado:** em Configurações › Avisos (só no site). Chega "mensagem privada nova", sem o texto. No iPhone, adicione o site à Tela de Início primeiro.
 - **PÂNICO** (`Ctrl+Shift+X`): sai da call e de todas as salas e apaga as conversas e as salas salvas no aparelho.
 - **Atalhos:**
   - `Ctrl+J` sala;
@@ -108,7 +108,7 @@ Funciona em dois lugares, com a mesma tela:
 | **Mensagens** | Cifradas no seu aparelho antes de sair (libsodium). Nas salas, a chave vem do nome e da senha: o servidor recebe só um hash como id da sala. Nas privadas, só o destinatário abre |
 | **Histórico** | Nas salas com histórico, o servidor guarda as mensagens pelo tempo que o dono escolheu. Também guarda as privadas de quem está offline por até 7 dias. Tudo **cifrado**: ele não consegue ler |
 | **Senha** | Não sai do aparelho. Com as duas etapas ligadas, também é preciso o código do app. Tentativas de senha e de convite têm limite (10 por nick e 40 por endereço a cada 15 min), e perguntar o "sal" de um nick não revela se ele tem conta |
-| **Quem mandou** | Toda mensagem é assinada. A FOGUEIRA confere se a chave que assinou é a registrada para aquele nick. Se não for, a mensagem aparece como **NICK FALSO** |
+| **Quem mandou** | Toda mensagem é assinada. O Salas confere se a chave que assinou é a registrada para aquele nick. Se não for, a mensagem aparece como **NICK FALSO** |
 | **Calls e tela** | Vão direto entre os participantes (WebRTC, DTLS-SRTP). O combinado da conexão viaja dentro das mensagens cifradas, então o servidor não entra no meio |
 | **Sem rastreio** | Sem conta, sem e-mail, sem telemetria e sem prévias automáticas de links. O servidor não grava IP |
 
@@ -120,7 +120,7 @@ Funciona em dois lugares, com a mesma tela:
 - **Senha fraca:** quem rouba os dados do servidor pode tentar adivinhar senhas fracas offline (Argon2id deixa isso lento, mas não impossível). Use uma senha boa.
 - **"Lembrar neste aparelho":** quem tiver acesso ao seu navegador entra na sua conta. Em aparelho dos outros, desmarque.
 - **Sem forward secrecy:** quem roubar sua chave e tiver gravado o tráfego antigo consegue ler as mensagens privadas antigas.
-- **Auditoria:** a criptografia é a da libsodium, que é auditada. O protocolo da FOGUEIRA não passou por auditoria independente.
+- **Auditoria:** a criptografia é a da libsodium, que é auditada. O protocolo do Salas não passou por auditoria independente.
 
 ## Servidor
 
@@ -130,7 +130,7 @@ pessoas usam: a tela do chat (`web/`, a mesma no site e na Central) e o módulo 
 ## Desenvolvimento
 
 ```bash
-node scripts/dev-module.js       # a tela no modo "módulo da Central" (http://127.0.0.1:5188/), ligada a um servidor FOGUEIRA 2
+node scripts/dev-module.js       # a tela no modo "módulo da Central" (http://127.0.0.1:5188/), ligada a um servidor Salas 2
 node scripts/build.js            # dist/piphin-module-holo-X.zip
 node tests/compat_js.js          # o backup da chave do app antigo ainda abre (tests/fixtures/compat_py.json)
 node tests/denoise_test.js       # supressor de ruído: fala + ventilador (no Windows, a fala é gerada pela voz do sistema)
@@ -139,7 +139,7 @@ node tests/denoise_test.js       # supressor de ruído: fala + ventilador (no Wi
 
 **Versão:**
 - Mude `VERSION` em `web/js/app.js` e crie a tag `vX.Y.Z`. O GitHub monta o módulo e publica o Release, e a Central oferece a atualização sozinha.
-- **Atualização obrigatória:** o servidor tem `MIN_CLIENT` (versão mínima do app). Quando ela sobe, quem está abaixo vê por 10 min o aviso "atualize" (configurável em `aviso_atualizacao`) e depois a tela "ATUALIZAÇÃO OBRIGATÓRIA", sem conectar: no site, o botão recarrega a página; na Central, a pessoa atualiza a Fogueira em **Apps**. A cada versão nova, suba `MIN_CLIENT` para ela no servidor.
+- **Atualização obrigatória:** o servidor tem `MIN_CLIENT` (versão mínima do app). Quando ela sobe, quem está abaixo vê por 10 min o aviso "atualize" (configurável em `aviso_atualizacao`) e depois a tela "ATUALIZAÇÃO OBRIGATÓRIA", sem conectar: no site, o botão recarrega a página; na Central, a pessoa atualiza o Salas em **Apps**. A cada versão nova, suba `MIN_CLIENT` para ela no servidor.
 - **Ordem:** primeiro a tag deste repositório (o Release do módulo precisa existir), depois a hospedagem. Senão, quem usa a Central fica sem versão para a qual atualizar.
 
 ## Estrutura
@@ -152,5 +152,5 @@ node tests/denoise_test.js       # supressor de ruído: fala + ventilador (no Wi
 
 ---
 
-As fontes Alegreya e Alegreya Sans usam a licença OFL (`web/assets/fonts/OFL.txt`). A libsodium.js usa a
+As fontes Mona Sans e Oswald usam a licença OFL (`web/assets/fonts/OFL-*.txt`). A libsodium.js usa a
 licença ISC. O supressor de ruído usa o RNNoise (BSD) compilado pelo @jitsi/rnnoise-wasm (Apache 2.0): veja `web/vendor/rnnoise-LICENSE.txt`. Este é um projeto pessoal, sem fins comerciais.

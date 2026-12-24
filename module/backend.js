@@ -1,4 +1,4 @@
-// Fogueira // motor do módulo na Central.
+// Salas // motor do módulo na Central.
 // A tela é a mesma do site (pasta web/). Este motor só faz o que a página não pode fazer sozinha:
 //   post         leva as requisições do chat até o servidor (a página roda em file://, sem acesso direto)
 //   legacyIdentity  lê a chave do Holo 1.x deste PC, para a pessoa manter o nick
@@ -51,7 +51,7 @@ exports.activate = (ctx) => {
     try {
       const r = await fetch(u.href, { method: "POST", headers: { "content-type": "application/json", "user-agent": "ARASAKA-HOLO" }, body, signal: ctl.signal, redirect: "error" });
       const text = await r.text();
-      try { return JSON.parse(text); } catch { throw new Error(r.ok ? "o endereço não é um servidor Fogueira" : `o servidor respondeu ${r.status}`); }
+      try { return JSON.parse(text); } catch { throw new Error(r.ok ? "o endereço não é um servidor Salas" : `o servidor respondeu ${r.status}`); }
     } catch (e) {
       if (e.name === "AbortError") throw new Error("o servidor demorou demais para responder");
       if (e.cause && /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EAI_AGAIN/.test(e.cause.code || "")) throw new Error("sem conexão com o servidor (" + e.cause.code + ")");
@@ -59,7 +59,7 @@ exports.activate = (ctx) => {
     } finally { clearTimeout(t); }
   });
 
-  // prévia de link: busca a página NO PC de quem envia (o servidor da Fogueira não vê o link) e devolve título,
+  // prévia de link: busca a página NO PC de quem envia (o servidor do Salas não vê o link) e devolve título,
   // descrição, site e uma imagem pequena. Só http(s), até 400 KB, 4 s.
   const grab = async (url, accept, max) => {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);

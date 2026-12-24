@@ -24,4 +24,4 @@ jobs:
       - name: Cria o Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/piphin-module-holo-*.zip --title "FOGUEIRA $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/piphin-module-holo-*.zip --title "Salas $GITHUB_REF_NAME" --generate-notes

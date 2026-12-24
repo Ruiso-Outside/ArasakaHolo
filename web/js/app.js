@@ -1,4 +1,4 @@
-/* Fogueira // interface do chat. A mesma tela roda no site (fetch para o próprio servidor) e no módulo da
+/* Salas // interface do chat. A mesma tela roda no site (fetch para o próprio servidor) e no módulo da
  * Central (window.piphin: o motor do módulo faz as requisições). */
 (async function () {
   "use strict";
@@ -50,10 +50,10 @@
   S.drafts = store.get("holo.drafts", {});      // rascunho por conversa
   S.settings.folders = S.settings.folders || []; // pastas de salas: [{ name, rids: [], open }]
   // aparência: tema escolhido (vale antes de entrar também)
-  const THEMES = { fogueira: "Fogueira (laranja)", luar: "Luar (azul)", mata: "Mata (verde)", contraste: "Alto contraste" };
-  const OLD_THEMES = { arasaka: "fogueira", militech: "luar", netrunner: "mata" };   // nomes de antes
+  const THEMES = { central: "Central (azul)", luar: "Luar (azul claro)", mata: "Mata (verde)", contraste: "Alto contraste" };
+  const OLD_THEMES = { arasaka: "central", militech: "luar", netrunner: "mata" };   // nomes de antes
   if (OLD_THEMES[S.settings.theme]) S.settings.theme = OLD_THEMES[S.settings.theme];
-  document.documentElement.dataset.theme = THEMES[S.settings.theme] ? S.settings.theme : "fogueira";
+  document.documentElement.dataset.theme = THEMES[S.settings.theme] ? S.settings.theme : "central";
   // este aparelho: um id próprio (para poder ser desconectado da conta) e um nome legível
   let DID = store.get("holo.did", "");
   if (!/^[0-9a-f]{16,32}$/.test(DID)) { DID = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join(""); store.set("holo.did", DID); }
@@ -109,12 +109,12 @@
   function notify(title, body) {
     if (!document.hidden || S.pres === "dnd") return;
     beep();
-    if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification(title, { body, icon: "assets/fogueira.svg", silent: true }); } catch {} }
+    if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification(title, { body, icon: "assets/salas.svg", silent: true }); } catch {} }
   }
   function setTitle() {
     let n = 0; for (const ch of S.chans.values()) n += ch.unread;
     S.unreadTotal = n;
-    document.title = (n ? `(${n}) ` : "") + "Fogueira";
+    document.title = (n ? `(${n}) ` : "") + "Salas";
   }
 
   // ------------------------------------------------------------------ canais (salas e privadas)
@@ -452,15 +452,15 @@
     if (left <= 0) return mustUpdate();
     S.updDeadline = Date.now() + left * 1000; S.updMin = r.min_client;
     renderUpdWarn();
-    if (!S.updNotified) { S.updNotified = true; beep("ring"); if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification("Fogueira", { body: `Saiu o Holo ${r.min_client}: atualize nos próximos minutos.`, icon: "assets/fogueira.svg" }); } catch {} } }
+    if (!S.updNotified) { S.updNotified = true; beep("ring"); if (S.settings.notify && window.Notification && Notification.permission === "granted") { try { new Notification("Salas", { body: `Saiu o Holo ${r.min_client}: atualize nos próximos minutos.`, icon: "assets/salas.svg" }); } catch {} } }
     clearTimeout(S.updTimer); S.updTimer = setTimeout(checkUpdate, (left + 3) * 1000);
   }
   function renderUpdWarn() {
     const el = $("#updWarn"); if (!S.updDeadline) return;
     const min = Math.max(1, Math.ceil((S.updDeadline - Date.now()) / 60000));
-    el.innerHTML = `<span class="grow">⬆ Saiu a Fogueira <b>${esc(S.updMin)}</b>. Atualize: esta versão para de funcionar em <b>${min} min</b>.</span><button class="btn sm primary" id="updGo">${MODULE ? "Como atualizar" : "Atualizar agora"}</button>`;
+    el.innerHTML = `<span class="grow">⬆ Saiu o Salas <b>${esc(S.updMin)}</b>. Atualize: esta versão para de funcionar em <b>${min} min</b>.</span><button class="btn sm primary" id="updGo">${MODULE ? "Como atualizar" : "Atualizar agora"}</button>`;
     el.hidden = false; document.body.classList.add("upd");
-    $("#updGo").onclick = () => MODULE ? modal(`<h2>Atualizar a Fogueira</h2><p>Na <b>Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> na Fogueira. Depois, abra a Fogueira de novo.</p><div class="row end"><button class="btn" data-close>Ok</button></div>`) : location.reload();
+    $("#updGo").onclick = () => MODULE ? modal(`<h2>Atualizar o Salas</h2><p>Na <b>Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> no Salas. Depois, abra o Salas de novo.</p><div class="row end"><button class="btn" data-close>Ok</button></div>`) : location.reload();
   }
 
   // ------------------------------------------------------------------ 2.7
@@ -736,7 +736,7 @@
     let qr = ""; try { const q = window.qrcode(0, "M"); q.addData(link); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch {}
     modal(`<h2>Verificar ${esc(ch.name)}</h2>
       <p class="mute">Confira pessoalmente (ou por vídeo) que ninguém está no meio. Dois jeitos:</p>
-      <div class="verify"><div><h4>1. QR code</h4><div class="qr">${qr}</div><p class="mute small">Peça para ${esc(ch.name)} apontar a câmera do celular para este código (com a Fogueira aberta e logado no celular de ${esc(ch.name)}). A Fogueira do outro lado confere sozinho.</p></div>
+      <div class="verify"><div><h4>1. QR code</h4><div class="qr">${qr}</div><p class="mute small">Peça para ${esc(ch.name)} apontar a câmera do celular para este código (com o Salas aberto e logado no celular de ${esc(ch.name)}). O Salas do outro lado confere sozinho.</p></div>
       <div><h4>2. Números</h4><p class="mute small">A sua impressão digital:</p><p class="fp">${esc(mine)}</p><p class="mute small">A de ${esc(ch.name)} (como chegou aqui):</p><p class="fp">${esc(theirs)}</p><p class="mute small">Leiam um para o outro. Se a de ${esc(ch.name)} bater com o que aparece no aparelho de ${esc(ch.name)}, marque abaixo.</p></div></div>
       <div class="row end">${isVerified(ch.name) ? '<span class="verified">✔ verificado</span><button class="btn ghost" id="vfOff">Desmarcar</button>' : '<button class="btn primary" id="vfOn">Os números batem: marcar como verificado</button>'}<button class="btn" data-close>Fechar</button></div>`, (box, close) => {
       const on = $("#vfOn", box); if (on) on.onclick = () => { S.verified[low(ch.name)] = ch.pk; store.set("holo.verified", S.verified); close(); renderTop(); toast(`${ch.name} verificado ✔`, "ok"); };
@@ -811,7 +811,7 @@
     store.set("holo.drafts", S.drafts);
   }
 
-  // eventos da sala: data, hora e quem vai; lembrete 15 min antes (com a Fogueira aberta)
+  // eventos da sala: data, hora e quem vai; lembrete 15 min antes (com o Salas aberto)
   const cleanEvt = (x) => { const e = x && x.evt; if (!e || typeof e !== "object") return null; const at = +e.at; return at > 0 ? { t: String(e.t || "").slice(0, 120), at, d: String(e.d || "").slice(0, 500) } : null; };
   function evtHtml(m) {
     const r0 = m.rsvp || {}, yes = Object.keys(r0).filter((k) => r0[k] === "sim"), maybe = Object.keys(r0).filter((k) => r0[k] === "talvez");
@@ -906,7 +906,7 @@
   async function bioEnroll() {
     const L = store.get("holo.lock", null); if (!L) throw new Error("Ligue o PIN primeiro");
     const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
-    const cred = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: "Fogueira" }, user: { id: rnd(16), name: S.id.nick, displayName: S.id.nick },
+    const cred = await navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: "Salas" }, user: { id: rnd(16), name: S.id.nick, displayName: S.id.nick },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }, extensions: { prf: {} }, timeout: 60000 } });
     if (!cred || !(cred.getClientExtensionResults().prf || {}).enabled) throw new Error("Este aparelho não deixa usar a digital/Windows Hello para guardar a chave (falta a extensão PRF). Use só o PIN.");
     const salt = rnd(32);
@@ -923,7 +923,7 @@
   function lockScreen(L) {
     $("#gate").hidden = true; $("#app").hidden = true;
     const el = document.createElement("div"); el.className = "lockscreen"; el.id = "lock";
-    el.innerHTML = `<form class="lock-box" id="lockForm"><div class="lock-ic">🔒</div><h2>Fogueira bloqueada</h2><p class="mute">${esc(L.nick)} · digite o PIN</p>
+    el.innerHTML = `<form class="lock-box" id="lockForm"><div class="lock-ic">🔒</div><h2>Salas bloqueada</h2><p class="mute">${esc(L.nick)} · digite o PIN</p>
       <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN">
       <div class="err" id="lockErr" hidden></div>
       <button class="btn primary" type="submit">Desbloquear</button>
@@ -969,7 +969,7 @@
   const cleanLp = (x) => { const l = x && x.lp; if (!l || typeof l !== "object" || !/^https?:\/\//.test(String(l.u))) return null; return { u: String(l.u).slice(0, 500), t: String(l.t || "").slice(0, 140), d: String(l.d || "").slice(0, 240), s: String(l.s || "").slice(0, 60), i: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(l.i || "")) ? String(l.i) : "" }; };
   const lpHtml = (l) => `<a class="lp" href="${esc(l.u)}" target="_blank" rel="noopener noreferrer nofollow">${l.i ? `<img src="${l.i}" alt="">` : ""}<div><small>${esc(l.s || new URL(l.u).host)}</small><b>${esc(l.t)}</b>${l.d ? `<span>${esc(l.d)}</span>` : ""}</div></a>`;
 
-  // notificação no celular/PC mesmo com a Fogueira fechada (Web Push sem conteúdo: só "chegou mensagem privada")
+  // notificação no celular/PC mesmo com o Salas fechado (Web Push sem conteúdo: só "chegou mensagem privada")
   const pushOk = () => !MODULE && "serviceWorker" in navigator && "PushManager" in window && window.isSecureContext && !!S.vapid;
   const ub64u = (t) => { const b = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
   async function pushSet(on) {
@@ -1097,7 +1097,7 @@
       }
       case "friend": {
         const msg = { request: `${ev.nick} quer ser seu amigo`, accepted: `${ev.nick} aceitou a sua amizade`, best: `${ev.nick} colocou você nos melhores amigos ★` }[ev.kind];
-        if (msg) { toast(msg, "ok"); notify("Fogueira", msg); }
+        if (msg) { toast(msg, "ok"); notify("Salas", msg); }
         refreshFriends();
         return;
       }
@@ -1559,7 +1559,7 @@
     const r = await ask({ op: "tags" }, "tags");
     S.tagDefs = r.tags || S.tagDefs;
     const mine = myRank();
-    body.innerHTML = `<p class="mute small">Tags dão poderes na Fogueira inteira e aparecem ao lado do nick. Posição maior manda mais: você só cria, edita e dá tags abaixo da sua (${mine}).</p>
+    body.innerHTML = `<p class="mute small">Tags dão poderes no Salas inteiro e aparecem ao lado do nick. Posição maior manda mais: você só cria, edita e dá tags abaixo da sua (${mine}).</p>
       <div class="row"><button class="btn primary" id="newTag">+ Nova tag</button></div>
       <table class="adm"><tbody>${S.tagDefs.map((t) => `<tr><td><span class="gtag" style="--c:${esc(t.color)}">${esc(t.name)}</span> <span class="mute small">posição ${t.pos}</span><br><span class="mute small">${(t.perms || []).map((p) => GPERM_NAMES[p]).join(", ") || "sem permissões (só identifica)"}</span></td>
         <td class="acts">${t.fixed ? '<span class="mute small">holo-config.php</span>' : t.pos < mine ? `<button class="btn sm" data-et="${esc(t.id)}">Editar</button><button class="btn sm danger" data-dt="${esc(t.id)}">Apagar</button>` : '<span class="mute small">acima de você</span>'}</td></tr>`).join("")}</tbody></table>`;
@@ -2196,7 +2196,7 @@
             <div><b>${h.online}</b><span>pessoas online</span></div><div><b>${h.waiting}/${h.max_espera}</b><span>esperando mensagens (limite)</span></div>
             <div><b>${h.peak}</b><span>pico de espera hoje</span></div><div><b>${h.short}</b><span>vezes que lotou hoje</span></div></div>
             <p class="mute small">Quando lota, quem chega passa a buscar a cada 2–4 s (não derruba o site). Se lotar sempre, aumente <code>max_espera</code> no holo-config.php (com cuidado: cada um é um processo do PHP) ou diminua <code>poll_wait</code>.</p></section>
-          <section class="set-card"><h3>Servidor</h3><p>Fogueira ${esc(h.version)} (app mínimo ${esc(h.min_client)}) · PHP ${esc(h.php)} · memória ${esc(h.memory)} · envio máximo ${esc(h.post_max)}</p>
+          <section class="set-card"><h3>Servidor</h3><p>Salas ${esc(h.version)} (app mínimo ${esc(h.min_client)}) · PHP ${esc(h.php)} · memória ${esc(h.memory)} · envio máximo ${esc(h.post_max)}</p>
             <p>${Object.entries(h.ext).map(([k, v]) => `${okc(v)} ${k}`).join(" &nbsp; ")} &nbsp; ${okc(h.push)} aviso no celular &nbsp; ${okc(h.gif)} GIFs</p></section>
           <section class="set-card"><h3>Espaço</h3><table class="adm"><tbody>${Object.entries(h.disk).map(([k, [n, b]]) => `<tr><td>${esc(NAMES[k] || k)}</td><td>${n} arquivos</td><td>${mb(b)}</td></tr>`).join("")}</tbody></table>${h.free != null ? `<p class="mute small">Livre no disco: ${mb(h.free)}</p>` : ""}</section>
           <section class="set-card"><h3>Erros recentes do servidor</h3>${h.errors.length ? `<pre class="code errlog">${esc(h.errors.slice().reverse().join("\n"))}</pre><div class="row"><button class="btn sm ghost" id="errClr">Limpar</button></div>` : '<p class="mute">Nenhum erro registrado. 👍</p>'}</section>
@@ -2221,7 +2221,7 @@
         body.innerHTML = `<section class="set-card"><h3>GIFs (GIPHY)</h3>
           <p>${g.on ? '<span class="gtag" style="--c:#19e6a4">Ligado</span> o botão GIF aparece no chat.' : '<span class="gtag" style="--c:#ff2e40">Desligado</span> falta a chave do GIPHY.'}</p>
           ${g.file ? '<p class="mute small">A chave está no holo-config.php da hospedagem (ela vale antes desta). Para trocar aqui, tire a de lá.</p>' : ""}
-          <ol class="mute small"><li>Entre em <b>developers.giphy.com/dashboard</b> e faça login.</li><li><b>Create an App</b> › <b>API</b> › dê um nome (ex.: Fogueira).</li><li>Copie a <b>API Key</b> e cole abaixo.</li></ol>
+          <ol class="mute small"><li>Entre em <b>developers.giphy.com/dashboard</b> e faça login.</li><li><b>Create an App</b> › <b>API</b> › dê um nome (ex.: Salas).</li><li>Copie a <b>API Key</b> e cole abaixo.</li></ol>
           <label class="field">Chave do GIPHY<input id="gk" maxlength="64" placeholder="${g.on ? "(já configurada: cole outra para trocar)" : "cole a API Key aqui"}" spellcheck="false" autocomplete="off"></label>
           <label class="field">Classificação<select id="gr"><option value="g">Livre (G)</option><option value="pg">PG</option><option value="pg-13">PG-13</option><option value="r">R (adulto)</option></select></label>
           <div class="row"><button class="btn primary" id="gGo">Salvar</button>${g.on && !g.file ? '<button class="btn ghost" id="gOff">DESLIGAR OS GIFs</button>' : ""}</div></section>`;
@@ -2275,7 +2275,7 @@
   function exportDialog() {
     modal(`<h2>Backup da chave</h2><p>A chave prova que o nick <b>${esc(S.id.nick)}</b> é seu. Sem ela (navegador limpo, outro aparelho) você perde o nick.</p>
       <label class="field">Senha do backup<input id="p1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="p2" type="password" autocomplete="new-password"></label>
-      <p class="mute small">O arquivo sai protegido por essa senha (Argon2id). Ele também abre no módulo Fogueira da Central.</p><div class="err" id="xe" hidden></div>
+      <p class="mute small">O arquivo sai protegido por essa senha (Argon2id). Ele também abre no módulo Salas da Central.</p><div class="err" id="xe" hidden></div>
       <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Salvar arquivo</button></div>`, (box, close) => {
       $("#go", box).onclick = () => {
         const a = $("#p1", box).value, b = $("#p2", box).value, er = $("#xe", box);
@@ -2408,7 +2408,7 @@
         <div class="grid3"><label class="field">Senha atual<input id="pw0" type="password" autocomplete="current-password"></label><label class="field">Nova senha<input id="pw1" type="password" autocomplete="new-password"></label><label class="field">Repita<input id="pw2" type="password" autocomplete="new-password"></label></div>
         <div class="row"><button class="btn" id="pwGo">Trocar senha</button></div><div class="err" id="pwErr" hidden></div></section>
       <section class="set-card"><h3>Verificação em duas etapas ${me.totp ? '<span class="pill ok">ligada</span>' : '<span class="pill">desligada</span>'}</h3>
-        <p class="mute">${me.totp ? `Ao entrar (e ao recuperar a conta), a Fogueira pede o código do app autenticador. Restam <b>${me.backup_left}</b> códigos reserva.` : "Com ela ligada, quem descobrir a sua senha ainda precisa do código do seu celular (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...)."}</p>
+        <p class="mute">${me.totp ? `Ao entrar (e ao recuperar a conta), o Salas pede o código do app autenticador. Restam <b>${me.backup_left}</b> códigos reserva.` : "Com ela ligada, quem descobrir a sua senha ainda precisa do código do seu celular (Google Authenticator, Microsoft Authenticator, Authy, 2FAS...)."}</p>
         <div class="row"><button class="btn ${me.totp ? "danger" : "primary"}" id="tfGo">${me.totp ? "Desligar duas etapas" : "Ligar duas etapas"}</button>${me.totp ? '<span class="mute small">Para gerar novos códigos reserva, desligue e ligue de novo.</span>' : ""}</div></section>
       <section class="set-card"><h3>Chave de conversa</h3>
         <p class="mute">Impressão digital: <span class="fp">${esc(S.id.fp)}</span>. Mostre para quem quiser conferir que fala com você.</p>
@@ -2531,7 +2531,7 @@
     body.innerHTML = `<section class="set-card"><h3>Avisos</h3>
         <label class="check"><input type="checkbox" id="sSound" ${S.settings.sound ? "checked" : ""}> Som de mensagem</label>
         <label class="check"><input type="checkbox" id="sNotif" ${S.settings.notify ? "checked" : ""}> Notificação quando a janela estiver em segundo plano</label>
-        ${pushOk() ? `<label class="check"><input type="checkbox" id="sPush" ${store.get("holo.push", false) ? "checked" : ""}> Avisar neste aparelho mesmo com a Fogueira fechada (mensagens privadas)</label>
+        ${pushOk() ? `<label class="check"><input type="checkbox" id="sPush" ${store.get("holo.push", false) ? "checked" : ""}> Avisar neste aparelho mesmo com o Salas fechado (mensagens privadas)</label>
         <p class="mute small">O aviso diz só "mensagem privada nova": o texto continua cifrado e o servidor não lê. No iPhone, primeiro adicione o site à Tela de Início (Compartilhar › Adicionar à Tela de Início) e abra por lá. Em "não perturbe", nada chega.</p>` : ""}
         <label class="check"><input type="checkbox" id="sTyping" ${S.settings.typing ? "checked" : ""}> Mostrar para os outros quando estou digitando</label></section>
       <section class="set-card"><h3>Calls</h3>
@@ -2552,7 +2552,7 @@
     $("#sCalls", body).onchange = (e) => { S.settings.calls = e.target.value; saveSettings(); };
     $("#sTyping", body).onchange = (e) => { S.settings.typing = e.target.checked; saveSettings(); };
     const sp = $("#sPush", body);
-    if (sp) sp.onchange = async (e) => { const on = e.target.checked; sp.disabled = true; try { await pushSet(on); toast(on ? "Pronto: este aparelho avisa as mensagens privadas" : "Avisos com a Fogueira fechada desligados", "ok"); } catch (err) { e.target.checked = !on; toast(err.message || "não deu para ligar os avisos", "err"); } finally { sp.disabled = false; } };
+    if (sp) sp.onchange = async (e) => { const on = e.target.checked; sp.disabled = true; try { await pushSet(on); toast(on ? "Pronto: este aparelho avisa as mensagens privadas" : "Avisos com o Salas fechado desligados", "ok"); } catch (err) { e.target.checked = !on; toast(err.message || "não deu para ligar os avisos", "err"); } finally { sp.disabled = false; } };
     $("#sRelay", body).onchange = (e) => store.set("holo.relayOnly", e.target.checked);
     $("#sNr", body).value = window.HoloCalls.audioOpts().nr;
     const ao = () => { store.set("holo.audioOpts", { nr: $("#sNr", body).value, gate: $("#sGate", body).checked, ec: $("#sEc", body).checked, agc: $("#sAgc", body).checked }); const c = calls.active(); if (c && c.chain) c.chain.set({ gate: $("#sGate", body).checked }); };
@@ -2590,7 +2590,7 @@
     const ago = (t) => { const d = Math.floor(Date.now() / 1000) - t; return d < 120 ? "agora" : d < 3600 ? `há ${Math.floor(d / 60)} min` : d < 86400 ? `há ${Math.floor(d / 3600)} h` : `há ${Math.floor(d / 86400)} dias`; };
     body.innerHTML = `<section class="set-card"><h3>Aparelhos com a sua conta</h3>
       <p class="mute">Onde a conta entrou (últimos 20). Desconectar faz o aparelho esquecer a chave: para voltar, precisa de nick e senha.</p>
-      <div class="dev-list">${rr.list.map((d) => `<div class="dev-row"><span class="ficon">${/Central/.test(d.dev) ? "🖥" : /Android|iPhone/.test(d.dev) ? "📱" : "💻"}</span><div class="grow"><b>${esc(d.dev)}</b>${d.me ? ' <span class="gtag" style="--c:#19e6a4">Este aparelho</span>' : ""}<small class="mute">${d.online ? '<i class="pdot pr-on"></i> online agora' : "visto " + ago(d.seen)} · Fogueira ${esc(d.cv || "?")}</small></div>${d.me ? "" : `<button class="btn sm danger" data-rv="${esc(d.id)}">Desconectar</button>`}</div>`).join("") || '<p class="mute small">Nenhum aparelho registrado ainda.</p>'}</div>
+      <div class="dev-list">${rr.list.map((d) => `<div class="dev-row"><span class="ficon">${/Central/.test(d.dev) ? "🖥" : /Android|iPhone/.test(d.dev) ? "📱" : "💻"}</span><div class="grow"><b>${esc(d.dev)}</b>${d.me ? ' <span class="gtag" style="--c:#19e6a4">Este aparelho</span>' : ""}<small class="mute">${d.online ? '<i class="pdot pr-on"></i> online agora' : "visto " + ago(d.seen)} · Salas ${esc(d.cv || "?")}</small></div>${d.me ? "" : `<button class="btn sm danger" data-rv="${esc(d.id)}">Desconectar</button>`}</div>`).join("") || '<p class="mute small">Nenhum aparelho registrado ainda.</p>'}</div>
       ${rr.list.filter((d) => !d.me).length ? '<div class="row"><button class="btn danger" id="rvAll">Desconectar todos os outros</button></div>' : ""}
       <p class="mute small">Perdeu um aparelho ou acha que alguém pegou a sua chave? Desconecte e, para ficar 100% seguro, use "Esqueci a senha" para criar uma senha nova: a conta ganha uma chave nova e a antiga deixa de valer.</p></section>`;
     body.querySelectorAll("[data-rv]").forEach((b) => b.onclick = async () => { if (!confirm("Desconectar esse aparelho?")) return; await ask({ op: "device_revoke", id: b.dataset.rv }, "devices_done"); toast("Aparelho desconectado", "ok"); settingsDevices(body); });
@@ -2612,19 +2612,19 @@
         ${store.get("holo.lock", null) ? `<p>Ligada. A chave deste aparelho fica cifrada com o PIN.</p>
           <label class="field">Travar de novo depois de ficar em segundo plano por<select id="lkMins"><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="60">1 hora</option></select></label>
           <div class="row">${bioOk() ? `<button class="btn" id="lkBio">${(store.get("holo.lock", {}) || {}).bio ? "DIGITAL / WINDOWS HELLO LIGADO ✔" : "USAR DIGITAL / WINDOWS HELLO"}</button>` : ""}<button class="btn ghost" id="lkOff">Desligar a trava</button></div>`
-          : `<p class="mute">Pede um PIN para abrir a Fogueira neste aparelho. A chave guardada fica cifrada com ele: quem pegar o aparelho (ou copiar os dados do navegador) não entra sem o PIN. 10 erros apagam a chave daqui.</p>
+          : `<p class="mute">Pede um PIN para abrir o Salas neste aparelho. A chave guardada fica cifrada com ele: quem pegar o aparelho (ou copiar os dados do navegador) não entra sem o PIN. 10 erros apagam a chave daqui.</p>
           <div class="row"><input id="lkPin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN (4 a 12 números)"><button class="btn primary" id="lkOn">Ligar</button></div>`}</section>
       <section class="set-card"><h3>Confirmação de leitura</h3><label class="check"><input type="checkbox" id="sRead" ${S.settings.receipts ? "checked" : ""}> Avisar quando eu ler uma mensagem privada ("lida")</label></section>
       <section class="set-card"><h3>Bloqueados</h3><div id="blkList">${(S.blockedList || [...S.blocked]).map((n) => `<div class="row"><b class="grow">${esc(n)}</b><button class="btn sm" data-unb="${esc(n)}">Desbloquear</button></div>`).join("") || '<p class="mute small">Ninguém bloqueado. Para bloquear, abra o perfil da pessoa.</p>'}</div></section>
       <section class="set-card"><h3>Pânico</h3><p class="mute">Sai da call e de todas as salas e apaga as conversas e salas salvas neste aparelho, sem sair da conta. Atalho: <code>Ctrl+Shift+X</code>.</p>
         <div class="row"><button class="btn danger" id="sPanic">Pânico</button></div></section>
-      <p class="mute small">Fogueira ${VERSION}</p>`;
+      <p class="mute small">Salas ${VERSION}</p>`;
     $("#sLogout", body).onclick = () => logout();
     $("#sSync", body).onchange = async (e) => { S.settings.sync = e.target.checked; saveSettings(); if (S.settings.sync) { await syncPull(); await syncPush(); toast("Cópia ligada", "ok"); } };
     $("#sSyncNow", body).onclick = async () => { if (!S.settings.sync) return toast("Ligue a cópia primeiro", "err"); await syncPull(); await syncPush(); toast("Conversas copiadas", "ok"); };
     $("#sSyncDel", body).onclick = async () => { if (!confirm("Apagar a cópia das privadas guardada no servidor?")) return; await transport({ op: "sync_put", token: S.net.token, clear: true }); S.settings.sync = false; saveSettings(); toast("Cópia apagada do servidor", "ok"); settingsPrivacy(body); };
     const lkOn = $("#lkOn", body);
-    if (lkOn) lkOn.onclick = async () => { const pin = $("#lkPin", body).value.trim(); if (!/^\d{4,12}$/.test(pin)) return toast("O PIN precisa ter de 4 a 12 números", "err"); await lockSet(pin); toast("Trava ligada: da próxima vez, a Fogueira pede o PIN", "ok"); settingsPrivacy(body); };
+    if (lkOn) lkOn.onclick = async () => { const pin = $("#lkPin", body).value.trim(); if (!/^\d{4,12}$/.test(pin)) return toast("O PIN precisa ter de 4 a 12 números", "err"); await lockSet(pin); toast("Trava ligada: da próxima vez, o Salas pede o PIN", "ok"); settingsPrivacy(body); };
     const lkOff = $("#lkOff", body); if (lkOff) lkOff.onclick = () => { if (!confirm("Desligar a trava? A chave volta a ficar guardada sem PIN neste aparelho.")) return; lockOff(); toast("Trava desligada", "ok"); settingsPrivacy(body); };
     const lkM = $("#lkMins", body); if (lkM) { lkM.value = String((store.get("holo.lock", {}) || {}).mins || 5); lkM.onchange = () => { const L = store.get("holo.lock", null); if (L) { L.mins = +lkM.value; store.set("holo.lock", L); } }; }
     const lkB = $("#lkBio", body); if (lkB) lkB.onclick = async () => { try { await bioEnroll(); toast("Pronto: dá para desbloquear com a digital / Windows Hello", "ok"); settingsPrivacy(body); } catch (e) { toast(e.message || "não deu", "err"); } };
@@ -2756,7 +2756,7 @@
         modal(`<h2>Pronto: duas etapas ligadas</h2><p>Guarde estes <b>códigos reserva</b> num lugar seguro. Cada um vale uma vez, para entrar se você perder o celular:</p>
           <div class="backup">${r.backup.map((c) => `<code>${esc(c)}</code>`).join("")}</div>
           <div class="row end"><button class="btn" id="cp">Copiar</button><button class="btn" id="dl">Baixar .txt</button><button class="btn primary" data-close>Já guardei</button></div>`, (b2) => {
-          const txt = "Fogueira - codigos reserva de " + S.id.nick + "\n\n" + r.backup.join("\n") + "\n\nCada codigo vale uma vez.\n";
+          const txt = "Salas - codigos reserva de " + S.id.nick + "\n\n" + r.backup.join("\n") + "\n\nCada codigo vale uma vez.\n";
           $("#cp", b2).onclick = () => navigator.clipboard.writeText(txt).then(() => toast("Copiados", "ok"));
           $("#dl", b2).onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = `holo-codigos-reserva-${S.id.nick}.txt`; document.body.appendChild(a); a.click(); a.remove(); };
         }, { sticky: true });
@@ -2810,7 +2810,7 @@
       try { imported = await importFlow(); if (imported) { $("#upNick").value = imported.nick; $("#upNick").readOnly = true; show("up"); toast(`Chave de ${imported.nick} carregada: agora use um convite e crie a senha`, "ok"); } }
       catch (e) { err(e.message); }
     };
-    $("#serverBtn").onclick = () => modal(`<h2>Servidor</h2><label class="field">Endereço<input id="sv" value="${esc(SERVER)}" spellcheck="false"></label><p class="mute small">A rede oficial é ${esc(DEFAULT_SERVER)}. Outro servidor precisa ser um servidor Fogueira 2.</p>
+    $("#serverBtn").onclick = () => modal(`<h2>Servidor</h2><label class="field">Endereço<input id="sv" value="${esc(SERVER)}" spellcheck="false"></label><p class="mute small">A rede oficial é ${esc(DEFAULT_SERVER)}. Outro servidor precisa ser um servidor Salas 2.</p>
       <div class="row end"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="go">Usar</button></div>`, (box) => {
       $("#go", box).onclick = () => { let u = $("#sv", box).value.trim(); if (!/^https?:\/\//.test(u)) u = "https://" + u; if (!u.endsWith("/")) u += "/"; store.set("holo.server", u); store.del("holo.id"); location.reload(); };
     });
@@ -2854,7 +2854,7 @@
           if (location.hash.includes("convite=")) history.replaceState(null, "", location.pathname);
           const final = C.identityFromSeed(r.nick, id.seed);
           remember(final); start(final);
-          toast((r.admin ? "Conta criada. Você é administrador desta rede." : "Conta criada. Bem-vindo à Fogueira!") + (r.email_sent ? ` Enviamos um código para ${r.email}.` : ""), "ok");
+          toast((r.admin ? "Conta criada. Você é administrador desta rede." : "Conta criada. Bem-vindo ao Salas!") + (r.email_sent ? ` Enviamos um código para ${r.email}.` : ""), "ok");
         }
       } catch (x) { err(x.message); working(btn, false); }
     };
@@ -2866,7 +2866,7 @@
       if (!r.ok || !r.data) return;
       const old = JSON.parse(r.data);
       const b = $("#legacyBtn");
-      b.textContent = `Criar a conta com o meu nick da Fogueira antiga: ${old.nick}`; b.hidden = false;
+      b.textContent = `Criar a conta com o meu nick do Salas antigo: ${old.nick}`; b.hidden = false;
       b.onclick = async () => { try { const id = await importFlow(r.data); if (id) use(id); } catch (e) { toast(e.message, "err"); } };
     } catch {}
   }
@@ -2874,8 +2874,8 @@
   async function centralDownload() {
     const os = /Windows/i.test(navigator.userAgent) ? "win" : /Linux|X11/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent) ? "linux" : /Mac/i.test(navigator.userAgent) ? "mac" : /Android|iPhone|iPad/i.test(navigator.userAgent) ? "phone" : "other";
     const main = $("#dlMain"), info = $("#dlInfo");
-    if (os === "phone") { main.textContent = "A Central é para PC"; info.innerHTML = "No celular, use a Fogueira direto aqui pelo navegador. A Central roda no Windows e no Linux."; }
-    if (os === "mac") info.innerHTML = "Ainda não há versão para macOS: use a Fogueira aqui pelo navegador.";
+    if (os === "phone") { main.textContent = "A Central é para PC"; info.innerHTML = "No celular, use o Salas direto aqui pelo navegador. A Central roda no Windows e no Linux."; }
+    if (os === "mac") info.innerHTML = "Ainda não há versão para macOS: use o Salas aqui pelo navegador.";
     try {
       const r = await fetch("https://api.github.com/repos/Ruiso-Outside/ArasakaCentral/releases/latest", { headers: { accept: "application/vnd.github+json" }, credentials: "omit", referrerPolicy: "no-referrer" });
       if (!r.ok) return;
@@ -2883,8 +2883,8 @@
       const asset = (re) => (rel.assets || []).find((a) => re.test(a.name));
       const win = asset(/win-x64\.zip$/i), lin = asset(/linux-x64\.tar\.gz$/i);
       const ver = String(rel.tag_name || "").replace(/^v/, "");
-      if (os === "win" && win) { main.href = win.browser_download_url; main.textContent = `Baixar para Windows · ${ver}`; info.innerHTML = `${(win.size / 1048576).toFixed(0)} MB · extraia o .zip e abra <b>Central</b>. Depois, em Explorar, instale o <b>Fogueira</b>.`; }
-      else if (os === "linux" && lin) { main.href = lin.browser_download_url; main.textContent = `Baixar para Linux · ${ver}`; info.innerHTML = `${(lin.size / 1048576).toFixed(0)} MB · extraia e rode <code>./install.sh</code>. Depois, em Explorar, instale o <b>Fogueira</b>.`; }
+      if (os === "win" && win) { main.href = win.browser_download_url; main.textContent = `Baixar para Windows · ${ver}`; info.innerHTML = `${(win.size / 1048576).toFixed(0)} MB · extraia o .zip e abra <b>Central</b>. Depois, em Explorar, instale o <b>Salas</b>.`; }
+      else if (os === "linux" && lin) { main.href = lin.browser_download_url; main.textContent = `Baixar para Linux · ${ver}`; info.innerHTML = `${(lin.size / 1048576).toFixed(0)} MB · extraia e rode <code>./install.sh</code>. Depois, em Explorar, instale o <b>Salas</b>.`; }
       else if (ver && os !== "phone") main.textContent = `Baixar a Central · ${ver}`;
     } catch {}
   }
@@ -3042,7 +3042,7 @@
   }
 
   // ------------------------------------------------------------------ atualização obrigatória
-  // O servidor diz a versão mínima do app (min_client). Abaixo dela, a Fogueira para e só sobra atualizar:
+  // O servidor diz a versão mínima do app (min_client). Abaixo dela, o Salas para e só sobra atualizar:
   // assim um bug corrigido não continua rodando em quem não atualizou.
   function mustUpdate() {
     if ($("#mustUpdate")) return;
@@ -3051,8 +3051,8 @@
     const d = document.createElement("div");
     d.id = "mustUpdate"; d.className = "must-update"; d.setAttribute("role", "alertdialog"); d.setAttribute("aria-modal", "true");
     d.innerHTML = `<div class="mu-box"><h2>Atualização obrigatória</h2>
-      <p>Saiu uma versão nova da Fogueira e esta (${esc(VERSION)}) ficou desatualizada. Para evitar erros que já foram corrigidos, ela não conecta mais.</p>
-      ${MODULE ? `<p>Na <b>Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> na Fogueira. Depois, abra a Fogueira de novo.</p><button class="btn" id="muGo">Já atualizei</button>`
+      <p>Saiu uma versão nova do Salas e esta (${esc(VERSION)}) ficou desatualizada. Para evitar erros que já foram corrigidos, ela não conecta mais.</p>
+      ${MODULE ? `<p>Na <b>Central</b>, vá em <b>Apps</b> e clique em <b>Atualizar</b> no Salas. Depois, abra o Salas de novo.</p><button class="btn" id="muGo">Já atualizei</button>`
         : `<button class="btn" id="muGo">Atualizar agora</button>`}</div>`;
     document.body.appendChild(d);
     $("#muGo").onclick = () => location.reload();
@@ -3081,7 +3081,7 @@
     gate();
     checkUpdate();
     setInterval(() => { if (!document.hidden) checkUpdate(); }, 10 * 60000);
-  }).catch((e) => { document.body.innerHTML = `<p style="color:#ff5560;padding:24px;font-family:sans-serif">A Fogueira não conseguiu abrir a criptografia neste navegador: ${esc(e && e.message || e)}</p>`; });
+  }).catch((e) => { document.body.innerHTML = `<p style="color:#ff5560;padding:24px;font-family:sans-serif">O Salas não conseguiu abrir a criptografia neste navegador: ${esc(e && e.message || e)}</p>`; });
   S.calls = calls; S.api = { openDm, joinRoom, send, versionCheck };
   window.__holo = S; // só para depuração e testes (tests/call_test.js)
 })();

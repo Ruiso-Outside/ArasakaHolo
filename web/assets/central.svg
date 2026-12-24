@@ -1,19 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b2733"/><stop offset=".64" stop-color="#2d6670"/><stop offset=".65" stop-color="#1f515d"/><stop offset="1" stop-color="#0c2a35"/></linearGradient>
-    <radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffc56e" stop-opacity=".75"/><stop offset="1" stop-color="#ffb454" stop-opacity="0"/></radialGradient>
-    <radialGradient id="paper" cx=".5" cy=".66" r=".68"><stop offset="0" stop-color="#fffaf0"/><stop offset=".34" stop-color="#ffdc9f"/><stop offset=".74" stop-color="#ffb454"/><stop offset="1" stop-color="#ba7a3c"/></radialGradient>
-    <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="64"/></clipPath>
-  </defs>
-  <g clip-path="url(#tile)">
-    <rect x="8" y="8" width="240" height="240" fill="url(#sky)"/>
-    <path d="M8 164V138Q52 112 96 138T190 128T248 142V166H8Z" fill="#17404c"/>
-    <circle cx="128" cy="112" r="124" fill="url(#halo)"/>
-    <g fill="#ffcf8f"><rect x="84" y="196" width="88" height="7" rx="3.5" opacity=".8"/><rect x="96" y="211" width="66" height="6" rx="3" opacity=".55"/><rect x="108" y="224" width="40" height="5" rx="2.5" opacity=".35"/></g>
-    <g transform="translate(48 8) scale(1.6)">
-      <path d="M34 18C10 28 6 50 8 62C10 84 24 98 36 102H64C76 98 90 84 92 62C94 50 90 28 66 18Z" fill="url(#paper)"/>
-      <path d="M19 32Q50 40 81 32M10 48Q50 58 90 48M8 65Q50 76 92 65M15 82Q50 92 85 82" fill="none" stroke="#7a4520" stroke-opacity=".38" stroke-width="2.2"/>
-      <path d="M22 100H78V105H22Z" fill="#8a5533"/><path d="M24 105H76L71 113Q50 118 29 113Z" fill="#5b3420"/>
-    </g>
-  </g>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#2a2fff"/>
+  <path d="M176.1 79.9A68 68 0 1 0 176.1 176.1" fill="none" stroke="#fff" stroke-width="22"/>
+  <circle cx="128" cy="128" r="19" fill="#fff"/>
 </svg>

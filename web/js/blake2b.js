@@ -1,5 +1,5 @@
 /* BLAKE2b (RFC 7693) com "personalization" e "salt", igual ao hashlib.blake2b do Python.
- * A libsodium.js não expõe BLAKE2b de uma mensagem com personalization; a FOGUEIRA usa isso para o id das salas.
+ * A libsodium.js não expõe BLAKE2b de uma mensagem com personalization; o Salas usa isso para o id das salas.
  * Implementação compacta com inteiros de 32 bits (pares alto/baixo). Conferida contra o Python (app antigo) em tests/compat_js.js. */
 (function (root) {
   "use strict";

@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Fogueira: chat em salas, com mensagens cifradas de ponta a ponta, calls de voz e compartilhamento de tela. Direto no navegador ou na Central.">
-  <meta name="theme-color" content="#0c2630">
-  <title>Fogueira</title>
-  <link rel="icon" href="assets/fogueira.svg" type="image/svg+xml">
+  <meta name="description" content="Salas: chat em salas, com mensagens cifradas de ponta a ponta, calls de voz e compartilhamento de tela. Direto no navegador ou na Central.">
+  <meta name="theme-color" content="#07070f">
+  <title>Salas</title>
+  <link rel="icon" href="assets/salas.svg" type="image/svg+xml">
   <link rel="stylesheet" href="holo.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="assets/holo-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#0c2630">
+  <meta name="theme-color" content="#07070f">
 </head>
 <body class="booting">
   <div class="updwarn" id="updWarn" hidden></div>
@@ -20,7 +20,7 @@
   <section id="gate" class="gate" hidden>
     <div class="gate-grid">
       <div class="hero">
-        <div class="brand-line"><img src="assets/fogueira.svg" alt="" width="54" height="54"><div><small>conversas em volta do fogo</small><h1>Fogueira</h1></div></div>
+        <div class="brand-line"><img src="assets/salas.svg" alt="" width="54" height="54"><div><small>conversa em salas, cifrada</small><h1>Salas</h1></div></div>
         <p class="lead">Salas de bate-papo abertas a quem chegar, conversas privadas, calls de voz e compartilhamento de tela.</p>
         <ul class="perks">
           <li><b>Só com convite.</b> Quem já está aqui convida quem chega: nada de contas falsas nem spam. Entre com nick e senha em qualquer aparelho.</li>
@@ -29,12 +29,12 @@
           <li><b>Calls e tela</b> direto entre os participantes, até 6 pessoas.</li>
         </ul>
         <div class="central" id="centralBox">
-          <div class="central-head"><img src="assets/central.svg" alt="" width="34" height="34"><div><b>Central</b><span>A Fogueira e os outros apps num lugar só, com atualização automática.</span></div></div>
+          <div class="central-head"><img src="assets/central.svg" alt="" width="34" height="34"><div><b>Central</b><span>O Salas e os outros apps num lugar só, com atualização automática.</span></div></div>
           <div class="dl" id="dl">
             <a class="btn primary" id="dlMain" href="https://github.com/Ruiso-Outside/ArasakaCentral/releases/latest" target="_blank" rel="noopener">Baixar a Central</a>
             <a class="btn ghost" id="dlOther" href="https://github.com/Ruiso-Outside/ArasakaCentral/releases/latest" target="_blank" rel="noopener">Outras versões</a>
           </div>
-          <small id="dlInfo" class="mute">Windows 10/11 e Linux (x64). Depois de abrir, procure <b>Fogueira</b> em Explorar.</small>
+          <small id="dlInfo" class="mute">Windows 10/11 e Linux (x64). Depois de abrir, procure <b>Salas</b> em Explorar.</small>
         </div>
       </div>
       <form class="card login" id="loginForm" autocomplete="on">
@@ -52,7 +52,7 @@
           <label class="check"><input type="checkbox" id="remember" checked> Lembrar neste aparelho</label>
           <button class="btn primary wide" type="submit" id="inGo">Entrar</button>
           <button class="link" type="button" id="forgotBtn">Esqueci a senha</button>
-          <small class="hint">Não tem conta? Só com convite: peça para alguém que já usa a Fogueira gerar um para você.</small>
+          <small class="hint">Não tem conta? Só com convite: peça para alguém que já usa o Salas gerar um para você.</small>
         </div>
         <div id="paneUp" hidden>
           <label class="field">Código do convite<input id="upInvite" maxlength="40" placeholder="ex.: ABCD-EFGH-JKLM" spellcheck="false" autocapitalize="characters" autocomplete="off"></label>
@@ -63,7 +63,7 @@
           <div class="field">Cor do nick<div class="colors" id="colorPick"></div></div>
           <button class="btn primary wide" type="submit" id="upGo">Criar conta</button>
           <small class="hint">Ao criar a conta, você concorda com a <a href="privacidade.html" target="_blank" rel="noopener">política de privacidade</a>. A senha nunca sai deste aparelho. Ela protege a sua chave de conversa: se esquecer, recupere pelo e-mail cadastrado.</small>
-          <button class="link" type="button" id="importBtn">Tenho a Fogueira antiga ou um backup da chave (manter o nick)</button>
+          <button class="link" type="button" id="importBtn">Tenho o Salas antigo ou um backup da chave (manter o nick)</button>
           <button class="link" type="button" id="legacyBtn" hidden></button>
         </div>
         <div class="err" id="loginErr" hidden></div>
@@ -76,7 +76,7 @@
   <!-- o chat -->
   <section id="app" class="app" hidden>
     <aside class="side" id="side">
-      <div class="side-brand"><img src="assets/fogueira.svg" alt="" width="30" height="30"><b>Fogueira</b><span class="conn" id="conn" title="Conexão"></span></div>
+      <div class="side-brand"><img src="assets/salas.svg" alt="" width="30" height="30"><b>Salas</b><span class="conn" id="conn" title="Conexão"></span></div>
       <button class="nav-item" id="navLobby"><span class="ic">◈</span>Salas públicas <em id="onlineCount"></em></button>
       <button class="nav-item" id="navFriends"><span class="ic">♥</span>Amigos <em class="badge" id="friendBadge" hidden></em></button>
       <button class="nav-item" id="navAdmin" hidden><span class="ic">⚑</span>Administração</button>
@@ -115,7 +115,7 @@
 
   <div class="modal" id="modal" hidden><div class="modal-box" id="modalBox"></div></div>
   <div class="toasts" id="toasts"></div>
-  <div class="boot" id="boot"><img src="assets/fogueira.svg" alt="" width="72" height="72"><span>Fogueira</span></div>
+  <div class="boot" id="boot"><img src="assets/salas.svg" alt="" width="72" height="72"><span>Salas</span></div>
 
   <script src="vendor/sodium.js"></script>
   <script src="vendor/qrcode.js"></script>

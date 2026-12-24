@@ -1,4 +1,4 @@
-/* FOGUEIRA // supressor de ruído do microfone (calls).
+/* Salas // supressor de ruído do microfone (calls).
  *
  * Cadeia (tudo dentro do Denoiser): microfone -> filtro de graves (85 Hz: ronco de ventilador) -> RNNoise (rede neural que separa a voz do
  * ruído: ventilador, chiado, teclado) -> "porteira" (entre uma fala e outra, o detector de voz do RNNoise fecha o som)
